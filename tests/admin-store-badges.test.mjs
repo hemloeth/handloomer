@@ -26,24 +26,24 @@ test("Part 1: Multi-Store Admin Orders Badge & Interface Verification", async (t
     );
   });
 
-  await t.test("2. Table header maintains clean 9 columns without redundant Store column", () => {
-    assert.doesNotMatch(
+  await t.test("2. Table header defines compact Store column directly beside Order ID", () => {
+    assert.match(
       viewContent,
-      /<TableHead[^>]*>Store<\/TableHead>/,
-      "Store should not create a separate table column"
+      /<TableHead[^>]*>Order ID<\/TableHead>\s*<TableHead[^>]*>Store<\/TableHead>/s,
+      "Store column must be placed directly beside Order ID in TableHeader"
     );
     assert.match(
       viewContent,
-      /<TableHead[^>]*>Order ID<\/TableHead>\s*<TableHead[^>]*>Customer<\/TableHead>/s,
-      "Order ID column is directly followed by Customer column"
+      /<TableHead[^>]*>Store<\/TableHead>\s*<TableHead[^>]*>Customer<\/TableHead>/s,
+      "Store column is directly followed by Customer column"
     );
   });
 
-  await t.test("3. Table body renders store badge above Order ID on left with one-click copy", () => {
+  await t.test("3. Table body renders store badge cell directly beside Order ID cell", () => {
     assert.match(
       viewContent,
-      /renderStoreBadge\(order\.storeId, order\.orderId\)/,
-      "Store badge must be rendered inside the Order ID cell"
+      /<\/TableCell>\s*<TableCell[^>]*>\{renderStoreBadge\(order\.storeId, order\.orderId\)\}<\/TableCell>/s,
+      "Store badge must be rendered in its dedicated column beside orderId"
     );
     assert.match(
       viewContent,
@@ -52,10 +52,10 @@ test("Part 1: Multi-Store Admin Orders Badge & Interface Verification", async (t
     );
   });
 
-  await t.test("4. Empty and error rows have correct colSpan of 9", () => {
-    const colSpans = [...viewContent.matchAll(/colSpan=\{9\}/g)];
-    assert.equal(colSpans.length, 2, "Both error and empty rows must have colSpan={9} for 9 table columns");
-    assert.doesNotMatch(viewContent, /colSpan=\{10\}/, "Redundant colSpan={10} must not exist");
+  await t.test("4. Empty and error rows have correct colSpan of 10", () => {
+    const colSpans = [...viewContent.matchAll(/colSpan=\{10\}/g)];
+    assert.equal(colSpans.length, 2, "Both error and empty rows must have colSpan={10} for 10 table columns");
+    assert.doesNotMatch(viewContent, /colSpan=\{9\}/, "Legacy colSpan={9} must be completely replaced");
   });
 
   await t.test("5. renderStoreBadge maps handloomer strictly to Handloomer badge", () => {
@@ -75,11 +75,11 @@ test("Part 1: Multi-Store Admin Orders Badge & Interface Verification", async (t
     assert.match(viewContent, />\s*Unknown Store\s*<\/span>/);
   });
 
-  await t.test("8. Order Detail modal displays store badge above Order ID with one-click copy", () => {
+  await t.test("8. Order Detail modal displays store badge beside Order ID in header", () => {
     assert.match(
       viewContent,
-      /renderStoreBadge\(viewOrder\.storeId,\s*viewOrder\.orderId\)/s,
-      "Order Details modal must display the store badge above viewOrder.orderId"
+      /<h2[^>]*>\{viewOrder\.orderId\}<\/h2>\s*\{renderStoreBadge\(viewOrder\.storeId, viewOrder\.orderId\)\}/s,
+      "Order Details modal must display the store badge directly beside viewOrder.orderId"
     );
     assert.match(
       viewContent,

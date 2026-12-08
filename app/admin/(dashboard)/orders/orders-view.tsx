@@ -368,6 +368,7 @@ export function AdminOrdersView({ controller }: AdminOrdersViewProps) {
           <TableHeader>
             <TableRow>
               <TableHead className="whitespace-nowrap">Order ID</TableHead>
+              <TableHead className="whitespace-nowrap">Store</TableHead>
               <TableHead className="whitespace-nowrap">Customer</TableHead>
               <TableHead className="whitespace-nowrap">Date</TableHead>
               <TableHead className="whitespace-nowrap">Items</TableHead>
@@ -382,7 +383,7 @@ export function AdminOrdersView({ controller }: AdminOrdersViewProps) {
             {filteredOrders.length === 0 ? (
               fetchError ? (
                 <TableRow>
-                  <TableCell colSpan={9} className="text-center py-8">
+                  <TableCell colSpan={10} className="text-center py-8">
                     <div className="flex flex-col items-center gap-3">
                       <p className="text-sm text-destructive">{fetchError}</p>
                       {fetchErrorStatus === 401 || fetchErrorStatus === 403 ? (
@@ -405,7 +406,7 @@ export function AdminOrdersView({ controller }: AdminOrdersViewProps) {
                 </TableRow>
               ) : (
                 <TableRow>
-                  <TableCell colSpan={9} className="text-center py-8 text-muted-foreground">
+                  <TableCell colSpan={10} className="text-center py-8 text-muted-foreground">
                     {searchTerm || statusFilter ? "No matching orders" : "No orders yet"}
                   </TableCell>
                 </TableRow>
@@ -414,29 +415,27 @@ export function AdminOrdersView({ controller }: AdminOrdersViewProps) {
               filteredOrders.map((order) => (
                 <TableRow key={order._id}>
                   <TableCell className="align-top whitespace-nowrap">
-                    <div className="flex flex-col items-start gap-1">
-                      {renderStoreBadge(order.storeId, order.orderId)}
-                      <div className="flex items-center gap-1.5 group/oid">
-                        <span className="font-medium font-mono text-xs text-foreground">{order.orderId}</span>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            copyToClipboard(order.orderId, "Order ID")
-                          }}
-                          className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                          title="Copy Order ID"
-                          aria-label={`Copy Order ID ${order.orderId}`}
-                        >
-                          {copiedKey === `order-${order.orderId}` ? (
-                            <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5 opacity-60 group-hover/oid:opacity-100 transition-opacity" />
-                          )}
-                        </button>
-                      </div>
+                    <div className="flex items-center gap-1.5 group/oid">
+                      <span className="font-medium font-mono text-xs text-foreground">{order.orderId}</span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          copyToClipboard(order.orderId, "Order ID")
+                        }}
+                        className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                        title="Copy Order ID"
+                        aria-label={`Copy Order ID ${order.orderId}`}
+                      >
+                        {copiedKey === `order-${order.orderId}` ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5 opacity-60 group-hover/oid:opacity-100 transition-opacity" />
+                        )}
+                      </button>
                     </div>
                   </TableCell>
+                  <TableCell className="align-top whitespace-nowrap">{renderStoreBadge(order.storeId, order.orderId)}</TableCell>
                   <TableCell>
                     <div>
                       <div className="font-medium">{getCustomerName(order)}</div>
@@ -674,24 +673,22 @@ export function AdminOrdersView({ controller }: AdminOrdersViewProps) {
             <div className="p-6 md:p-8 space-y-6">
               <div className="flex items-start justify-between gap-4 flex-wrap">
                 <div>
-                  <div className="flex flex-col items-start gap-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="text-2xl font-serif font-bold text-primary font-mono">{viewOrder.orderId}</h2>
                     {renderStoreBadge(viewOrder.storeId, viewOrder.orderId)}
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-2xl font-serif font-bold text-primary font-mono">{viewOrder.orderId}</h2>
-                      <button
-                        type="button"
-                        onClick={() => copyToClipboard(viewOrder.orderId, "Order ID")}
-                        className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                        title="Copy Order ID"
-                        aria-label={`Copy Order ID ${viewOrder.orderId}`}
-                      >
-                        {copiedKey === `order-${viewOrder.orderId}` ? (
-                          <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                        ) : (
-                          <Copy className="w-4 h-4" />
-                        )}
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => copyToClipboard(viewOrder.orderId, "Order ID")}
+                      className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                      title="Copy Order ID"
+                      aria-label={`Copy Order ID ${viewOrder.orderId}`}
+                    >
+                      {copiedKey === `order-${viewOrder.orderId}` ? (
+                        <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                      ) : (
+                        <Copy className="w-4 h-4" />
+                      )}
+                    </button>
                   </div>
                   <p className="text-sm text-muted-foreground mt-1">
                     {new Date(viewOrder.createdAt).toLocaleString("en-IN")}
