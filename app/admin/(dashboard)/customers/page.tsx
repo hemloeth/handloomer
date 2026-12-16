@@ -6,10 +6,11 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Loader2, ChevronLeft, ChevronRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { getAdminCache, setAdminCache, hasAdminCache } from "@/lib/admin-page-cache"
+import { storeName, useReportStore } from "../report-store"
 
 type Customer = {
     _id: string
+    storeId: string
     name: string
     email: string
     phone?: string
@@ -28,20 +29,23 @@ type CustomerSummary = {
 }
 
 export default function CustomersPage() {
-    const [customers, setCustomers] = useState<Customer[]>(() => getAdminCache<Customer[]>("admin:customers:default") ?? [])
-    const [summary, setSummary] = useState<CustomerSummary>(() => getAdminCache<CustomerSummary>("admin:customers:summary") ?? { total: 0, active: 0, vip: 0, totalRevenue: 0 })
-    const [loading, setLoading] = useState(() => !hasAdminCache("admin:customers:default"))
+    const storeId = useReportStore()
+    const [customers, setCustomers] = useState<Customer[]>([])
+    const [summary, setSummary] = useState<CustomerSummary>({ total:0,active:0,vip:0,totalRevenue:0 })
+    const [loading, setLoading] = useState(true)
+    const [error, setError] = useState(false)
+    const [retry, setRetry] = useState(0)
     const [searchTerm, setSearchTerm] = useState("")
     const [debouncedSearch, setDebouncedSearch] = useState("")
     const [page, setPage] = useState(1)
     const [totalPages, setTotalPages] = useState(1)
 
     useEffect(() => {
-        const t = setTimeout(() => setDebouncedSearch(searchTerm), 400)
+        const t = setTimeout(() => { setPage(1); setDebouncedSearch(searchTerm) }, 400)
         return () => clearTimeout(t)
     }, [searchTerm])
 
-    useEffect(() => { setPage(1) }, [debouncedSearch])
+
 
     // Single deterministic query {page, debouncedSearch}; newest wins.
     useEffect(() => {
@@ -49,29 +53,35 @@ export default function CustomersPage() {
         const fetchCustomers = async () => {
             // Silent background refresh when data already visible.
             setLoading(true)
+            setError(false)
             try {
                 const { apiGet } = await import("@/lib/api")
-                const query = `?page=${page}&limit=20${debouncedSearch ? `&search=${encodeURIComponent(debouncedSearch)}` : ""}`
+                const query = `?storeId=${storeId}&page=${page}&limit=20${debouncedSearch ? `&search=${encodeURIComponent(debouncedSearch)}` : ""}`
                 const data = await apiGet(`/api/admin/customers${query}`)
                 if (cancelled) return
+                if (!data.success || data.storeId !== storeId || !Array.isArray(data.customers)
+                    || data.customers.some((c:Customer) => storeId !== "all" && c.storeId !== storeId))
+                    throw new Error("Customer store mismatch")
                 if (data.success) {
                     setCustomers(data.customers)
                     setSummary(data.summary)
                     setTotalPages(data.pagination.totalPages)
-                    if (page === 1 && !debouncedSearch) {
-                        setAdminCache("admin:customers:default", data.customers)
-                        setAdminCache("admin:customers:summary", data.summary)
-                    }
+
                 }
             } catch (err) {
-                if (!cancelled) console.error("Failed to fetch customers:", err)
+                if (!cancelled) setError(true)
             } finally {
                 if (!cancelled) setLoading(false)
             }
         }
         fetchCustomers()
         return () => { cancelled = true }
-    }, [page, debouncedSearch])
+    }, [page, debouncedSearch, storeId, retry])
+
+    if (error) return <div role="alert" className="space-y-2">
+        <p>Unable to load customers for {storeName(storeId)}.</p>
+        <Button onClick={() => setRetry(n => n+1)}>Retry</Button>
+    </div>
 
     // Full loader only on first load (no cached/visible data).
     if (loading && customers.length === 0) {
@@ -88,7 +98,8 @@ export default function CustomersPage() {
                 <div>
                     <h2 className="text-3xl font-bold tracking-tight font-serif text-primary">Customers</h2>
                     <p className="text-muted-foreground">
-                        View your customer list, their orders and total spend.
+                        {storeName(storeId)} · Totals reflect matching accounts. Guest purchases are excluded.
+                        {loading && " Updating..."}
                     </p>
                 </div>
             </div>
@@ -121,7 +132,7 @@ export default function CustomersPage() {
                 </Card>
                 <Card>
                     <CardHeader className="pb-2">
-                        <CardTitle className="text-sm font-medium text-muted-foreground">Total Revenue</CardTitle>
+                        <CardTitle className="text-sm font-medium text-muted-foreground">Net customer spend</CardTitle>
                     </CardHeader>
                     <CardContent>
                         <div className="text-2xl font-semibold">₹{summary.totalRevenue.toLocaleString("en-IN")}</div>
@@ -153,6 +164,7 @@ export default function CustomersPage() {
                         <thead>
                             <tr className="border-b text-xs text-muted-foreground">
                                 <th className="py-2 px-3 text-left font-medium">Name</th>
+                                <th className="py-2 px-3 text-left font-medium">Store</th>
                                 <th className="py-2 px-3 text-left font-medium">Email</th>
                                 <th className="py-2 px-3 text-left font-medium">Phone</th>
                                 <th className="py-2 px-3 text-right font-medium">Orders</th>
@@ -164,7 +176,7 @@ export default function CustomersPage() {
                         <tbody>
                             {customers.length === 0 ? (
                                 <tr>
-                                    <td colSpan={7} className="text-center py-8 text-muted-foreground">
+                                    <td colSpan={8} className="text-center py-8 text-muted-foreground">
                                         {searchTerm ? "No customers found" : "No customers yet"}
                                     </td>
                                 </tr>
@@ -173,6 +185,9 @@ export default function CustomersPage() {
                                     <tr key={customer._id} className="border-b last:border-0 hover:bg-muted/50">
                                         <td className="py-2 px-3">
                                             <div className="font-medium">{customer.name}</div>
+                                        </td>
+                                        <td className="py-2 px-3 text-xs whitespace-nowrap">
+                                            {storeName(customer.storeId)}
                                         </td>
                                         <td className="py-2 px-3">
                                             <span className="text-muted-foreground">{customer.email}</span>
@@ -187,7 +202,7 @@ export default function CustomersPage() {
                                             ₹{customer.totalSpent.toLocaleString("en-IN")}
                                         </td>
                                         <td className="py-2 px-3 text-muted-foreground text-xs">
-                                            {new Date(customer.createdAt).toLocaleDateString("en-IN")}
+                                            {new Date(customer.createdAt).toLocaleDateString("en-IN",{timeZone:"Asia/Kolkata"})}
                                         </td>
                                         <td className="py-2 px-3">
                                             <span

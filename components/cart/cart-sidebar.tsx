@@ -74,16 +74,17 @@ export function CartSidebar() {
             <div className="space-y-6">
               {items.map((item) => (
                 <div key={item.product.id} className="flex gap-4">
-                  <Link href={`/product/${item.product.slug}`} onClick={() => setIsCartOpen(false)} className="relative w-24 h-32 flex-shrink-0 block">
+                  <Link prefetch={isCartOpen ? undefined : false} href={`/product/${item.product.slug}`} onClick={() => setIsCartOpen(false)} className="relative w-24 h-32 flex-shrink-0 block">
                     <Image
                       src={item.product.image || "/placeholder.svg"}
                       alt={item.product.name}
                       fill
+                      sizes="96px"
                       className="object-cover"
                     />
                   </Link>
                   <div className="flex-1 flex flex-col">
-                    <Link href={`/product/${item.product.slug}`} onClick={() => setIsCartOpen(false)} className="hover:text-primary transition-colors">
+                    <Link prefetch={isCartOpen ? undefined : false} href={`/product/${item.product.slug}`} onClick={() => setIsCartOpen(false)} className="hover:text-primary transition-colors">
                       <h3 className="font-medium text-sm leading-tight">{item.product.name}</h3>
                     </Link>
                     {item.product.sku && (
@@ -145,12 +146,12 @@ export function CartSidebar() {
             </div>
 
             <div className="space-y-2">
-              <Link href="/checkout" onClick={() => setIsCartOpen(false)}>
+              <Link prefetch={isCartOpen ? undefined : false} href="/checkout" onClick={() => setIsCartOpen(false)}>
                 <Button className="w-full bg-primary hover:bg-primary/90 text-primary-foreground">
                   Checkout
                 </Button>
               </Link>
-              <Link href="/cart" onClick={() => setIsCartOpen(false)}>
+              <Link prefetch={isCartOpen ? undefined : false} href="/cart" onClick={() => setIsCartOpen(false)}>
                 <Button variant="outline" className="w-full mt-2 bg-transparent">
                   View Cart
                 </Button>

@@ -16,7 +16,7 @@ const faqData: FAQItem[] = [
   {
     category: "Contact & Account",
     question: "How do I contact Handloomer?",
-    answer: "You may call/WhatsApp us at +91 92641-51111 from Monday to Saturday [10:00 am to 6:30 pm]. Or drop us an email at linensaree001@gmail.com, our team will be happy to assist you. You may also subscribe to our newsletters through our website www.linensaree.com and follow us on Facebook, Instagram, and more, to know about our Launches, New Arrivals, Offers & much more…"
+    answer: "You may call/WhatsApp us at +91 92641-51111 from Monday to Saturday [10:00 am to 6:30 pm]. Or drop us an email at support@handloomer.com, our team will be happy to assist you. You may also subscribe to our newsletters through our website handloomer.com and follow us on Facebook, Instagram, and more, to know about our Launches, New Arrivals, Offers & much more…"
   },
   {
     category: "Contact & Account",
@@ -112,7 +112,7 @@ const faqData: FAQItem[] = [
   {
     category: "Returns & Exchanges",
     question: "Can we return/exchange or get a refund on the order?",
-    answer: "Yes, we do have a return policy. You may raise your return request on support@handloomer.com mentioning the Order number, reason, and whether you need an exchange or refund. Our team shall check the eligibility as per the terms and conditions mentioned in our return policy https://www.linensaree.com/pages/return-policy and accordingly process your request."
+    answer: "Yes, we do have a return policy. You may raise your return request on support@handloomer.com mentioning the Order number, reason, and whether you need an exchange or refund. Our team shall check the eligibility as per the terms and conditions mentioned in our return policy https://handloomer.com/returns and accordingly process your request."
   },
   {
     category: "Returns & Exchanges",

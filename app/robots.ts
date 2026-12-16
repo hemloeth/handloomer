@@ -1,21 +1,8 @@
-import { MetadataRoute } from 'next'
+import { site } from "@/lib/site"
 
-export default function robots(): MetadataRoute.Robots {
-  const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'https://linensaree.com'
-
+export default function robots() {
   return {
-    rules: {
-      userAgent: '*',
-      allow: '/',
-      disallow: [
-        '/admin/',
-        '/account/',
-        '/checkout/',
-        '/cart/',
-        '/wishlist/',
-        '/search/',
-      ],
-    },
-    sitemap: `${baseUrl}/sitemap.xml`,
+    rules: { userAgent: "*", allow: "/", disallow: ["/api/", "/admin-session/", "/customer-session/", "/admin", "/account", "/checkout", "/orders", "/cart", "/wishlist", "/search", "/track-order"] },
+    sitemap: site.origin + "/sitemap.xml",
   }
 }

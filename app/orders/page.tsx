@@ -150,15 +150,15 @@ export default function OrdersPage() {
 
   useEffect(() => {
     // Detect account switch: discard old orders
-    if (currentUserRef.current !== user?.email) {
-      currentUserRef.current = user?.email
+    if (currentUserRef.current !== user?._id) {
+      currentUserRef.current = user?._id
       setOrders([])
       setPage(1)
       setTotalPages(1)
       setTotalCount(0)
       setFetchError(null)
     }
-  }, [user?.email])
+  }, [user?._id])
 
   const fetchOrders = useCallback(async (targetPage = 1, append = false, isBackground = false) => {
     if (!append && !isBackground) {
@@ -262,7 +262,7 @@ export default function OrdersPage() {
     setCancelErrors(prev => ({ ...prev, [orderId]: null }))
 
     try {
-      const { apiPost } = await import("@/lib/api")
+      const { apiPost, STORE_ID } = await import("@/lib/api")
       const response = await apiPost(`/api/order/${orderId}/cancel`, {
         reason: selectedReason,
         details: optionalDetails.trim(),
@@ -270,14 +270,12 @@ export default function OrdersPage() {
 
       if (!isMountedRef.current) return
 
-      if (response.success && response.order) {
+      if (response.success && response.order?._id === orderId && response.order.storeId === STORE_ID) {
         // Update authoritative order in place
         setOrders(prev => prev.map(o => o._id === orderId ? response.order : o))
 
         if (response.finalized) {
-          const refundNote = response.refund?.amountRupees
-            ? ` A refund of ₹${response.refund.amountRupees.toLocaleString('en-IN')} has been initiated.`
-            : ""
+          const refundNote = response.refund?.notice ? " " + response.refund.notice : ""
           toast.success(`Order #${orderToCancel.orderId} cancelled successfully.${refundNote}`)
         } else if (response.confirmationPending) {
           toast.info(`Cancellation requested for Order #${orderToCancel.orderId}. Awaiting courier verification.`)
@@ -543,7 +541,7 @@ export default function OrdersPage() {
             <h3 className="text-lg font-semibold text-foreground mb-1">Failed to load orders</h3>
             <p className="text-sm text-muted-foreground mb-4">{fetchError}</p>
             {fetchError.toLowerCase().includes("session expired") || fetchError.toLowerCase().includes("not authorized") ? (
-              <Button onClick={() => { logout(); router.push("/account/login"); }} className="gap-2">
+              <Button onClick={async () => { if (await logout()) router.push("/account/login"); }} className="gap-2">
                 Log In Again
               </Button>
             ) : (
@@ -790,16 +788,6 @@ export default function OrdersPage() {
                       </Button>
 
                       {actions.canTrack && (
-                        order.shiprocket?.trackingUrl ? (
-                          <a
-                            href={order.shiprocket.trackingUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center justify-center rounded-md text-xs font-medium border border-border/80 bg-background hover:bg-secondary h-8 px-3 transition-colors"
-                          >
-                            Track Order
-                          </a>
-                        ) : (
                           <Link href={`/track-order?orderId=${encodeURIComponent(order.orderId)}`}>
                             <Button
                               variant="outline"
@@ -809,7 +797,6 @@ export default function OrdersPage() {
                               Track Order
                             </Button>
                           </Link>
-                        )
                       )}
 
                       {actions.canResumePayment && (
@@ -888,16 +875,6 @@ export default function OrdersPage() {
                       </Button>
 
                       {actions.canTrack && (
-                        order.shiprocket?.trackingUrl ? (
-                          <a
-                            href={order.shiprocket.trackingUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="w-full flex items-center justify-center rounded-md text-xs font-medium border border-border/80 bg-background hover:bg-secondary h-10 transition-colors"
-                          >
-                            Track Order
-                          </a>
-                        ) : (
                           <Link href={`/track-order?orderId=${encodeURIComponent(order.orderId)}`} className="w-full">
                             <Button
                               variant="outline"
@@ -907,7 +884,6 @@ export default function OrdersPage() {
                               Track Order
                             </Button>
                           </Link>
-                        )
                       )}
 
                       {actions.canResumePayment && (

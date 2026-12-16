@@ -1,5 +1,13 @@
 import { API_BASE_URL } from "./api";
 
+// Earlier marketing defaults refer to filenames no longer in the public bundle.
+const bannerAliases = new Map([
+    ["/images/celebrity-look.jpg", "/images/celebrity-linen-couture-banner.jpg"],
+    ["/images/bridal-saree.jpg", "/images/festive-collection-hero.jpg"],
+    ["/images/designer-saree.jpg", "/images/big-sale-banner.jpg"],
+    ["/images/celebrity-collection.png", "/images/celebrity-star-banner.jpg"],
+]);
+
 /**
  * Resolves a media path (image or video) to a full URL.
  * Supports:
@@ -9,6 +17,8 @@ import { API_BASE_URL } from "./api";
  */
 export function resolveMediaUrl(path: string | null | undefined, fallback = "/placeholder.svg"): string {
     if (!path) return fallback;
+    const banner = bannerAliases.get(path);
+    if (banner) return banner;
 
     // If it's already a full URL, a base64 data URL, or a local blob URL, return it
     if (path.startsWith("http") || path.startsWith("data:") || path.startsWith("blob:")) {

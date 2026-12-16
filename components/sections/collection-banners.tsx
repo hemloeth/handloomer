@@ -3,32 +3,35 @@
 import Link from "next/link"
 import Image from "next/image"
 import { useState, useEffect } from "react"
-import { API_BASE_URL } from "@/lib/api"
+import { getMarketingBanner } from "@/lib/shared-reads"
+import { useInView } from "react-intersection-observer"
 import { resolveMediaUrl } from "@/lib/media"
 import { ProductCard } from "@/components/products/product-card"
 import { fetchPaginatedProductsClient, type Product } from "@/lib/products"
 import { ArrowRight, Sparkles, Tag } from "lucide-react"
 
 export function CollectionBanners() {
+  const { ref, inView } = useInView({ rootMargin: "1200px 0px", triggerOnce: true, fallbackInView: true })
   const [saleData, setSaleData] = useState<any>(null)
   const [festiveData, setFestiveData] = useState<any>(null)
   const [displayFestiveProducts, setDisplayFestiveProducts] = useState<Product[]>([])
   const [displaySaleProducts, setDisplaySaleProducts] = useState<Product[]>([])
 
   useEffect(() => {
+    if (!inView) return
     let cancelled = false
     const fetchBannersAndProducts = async () => {
       try {
-        const [saleRes, festiveRes, festiveProductsRes, saleProductsRes] = await Promise.all([
-          fetch(`${API_BASE_URL}/api/marketing-collections/big-sale`).then(r => r.json()).catch(() => null),
-          fetch(`${API_BASE_URL}/api/marketing-collections/festive`).then(r => r.json()).catch(() => null),
+        const [sale, festive, festiveProductsRes, saleProductsRes] = await Promise.all([
+          getMarketingBanner("big-sale").catch(() => null),
+          getMarketingBanner("festive").catch(() => null),
           fetchPaginatedProductsClient({ isFestive: "true", limit: 4, sortBy: "newest" }),
           fetchPaginatedProductsClient({ isOnSale: "true", limit: 4, sortBy: "newest" }),
         ])
 
         if (!cancelled) {
-          if (saleRes && saleRes.success) setSaleData(saleRes.data)
-          if (festiveRes && festiveRes.success) setFestiveData(festiveRes.data)
+          if (sale) setSaleData(sale)
+          if (festive) setFestiveData(festive)
           if (festiveProductsRes?.products) setDisplayFestiveProducts(festiveProductsRes.products)
           if (saleProductsRes?.products) setDisplaySaleProducts(saleProductsRes.products)
         }
@@ -38,10 +41,10 @@ export function CollectionBanners() {
     }
     fetchBannersAndProducts()
     return () => { cancelled = true }
-  }, [])
+  }, [inView])
 
   return (
-    <div className="space-y-14 md:space-y-20 py-16 md:py-20 bg-background">
+    <div ref={ref} className="space-y-14 md:space-y-20 py-16 md:py-20 bg-background">
       {/* =========================================================================
           1. FESTIVE COLLECTION BANNER (Theme-matched rounded-none)
          ========================================================================= */}
@@ -57,7 +60,8 @@ export function CollectionBanners() {
                 src={resolveMediaUrl(festiveData?.image || "/images/festive-collection-hero.jpg")}
                 alt="Festive Collection"
                 fill
-                priority
+                loading="lazy"
+                sizes="100vw"
                 className="object-cover object-top origin-top group-hover:scale-105 transition-transform duration-[6000ms] ease-out"
               />
             </div>
@@ -155,7 +159,8 @@ export function CollectionBanners() {
                 src={resolveMediaUrl(saleData?.image || "/images/big-sale-banner.jpg")}
                 alt="Special Offers"
                 fill
-                priority
+                loading="lazy"
+                sizes="100vw"
                 className="object-cover object-top origin-top group-hover:scale-105 transition-transform duration-[6000ms] ease-out"
               />
             </div>

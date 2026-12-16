@@ -22,7 +22,7 @@ describe("PHASE 2 Frontend: Admin Authentication Client & Route Scoping", () => 
     });
 
     beforeEach(() => {
-        window.localStorage.setItem("auth_admin_token", dummyAdminToken);
+        window.localStorage.setItem("admin_session_marker", dummyAdminToken);
     });
 
     afterEach(() => {
@@ -30,6 +30,10 @@ describe("PHASE 2 Frontend: Admin Authentication Client & Route Scoping", () => 
     });
 
     test("isAdminEndpoint correctly identifies admin routes", () => {
+        assert.equal(isAdminEndpoint("/api/coupon/apply", "POST"), false);
+        assert.equal(isAdminEndpoint("/api/review/admin/all"), true);
+        assert.equal(isAdminEndpoint("/api/contact/admin"), true);
+        assert.equal(isAdminEndpoint("/api/blog/add-blog", "POST"), true);
         // Order admin routes
         assert.equal(isAdminEndpoint("/api/order/admin/all", "GET"), true);
         assert.equal(isAdminEndpoint("/api/order/admin/672000000000000000000001/status", "PUT"), true);
@@ -60,17 +64,17 @@ describe("PHASE 2 Frontend: Admin Authentication Client & Route Scoping", () => 
         assert.equal(isAdminEndpoint("/api/user/reset-password", "POST"), false);
     });
 
-    test("withAdminAuth attaches Bearer token to admin routes when token is present", () => {
+    test("withAdminAuth never attaches Bearer token to admin routes when token is present", () => {
         const initialHeaders = { "X-Requested-With": "XMLHttpRequest" };
 
         const adminHeaders = withAdminAuth("/api/order/admin/all", initialHeaders, "GET");
-        assert.equal(adminHeaders.Authorization, `Bearer ${dummyAdminToken}`);
+        assert.equal(adminHeaders.Authorization, undefined);
 
         const productHeaders = withAdminAuth("/api/product/add-product", initialHeaders, "POST");
-        assert.equal(productHeaders.Authorization, `Bearer ${dummyAdminToken}`);
+        assert.equal(productHeaders.Authorization, undefined);
 
         const couponHeaders = withAdminAuth("/api/coupon", initialHeaders, "POST");
-        assert.equal(couponHeaders.Authorization, `Bearer ${dummyAdminToken}`);
+        assert.equal(couponHeaders.Authorization, undefined);
     });
 
     test("Customer requests NEVER inherit an admin bearer token, even with admin token stored", () => {
@@ -93,14 +97,14 @@ describe("PHASE 2 Frontend: Admin Authentication Client & Route Scoping", () => 
         assert.equal(userHeaders.Authorization, undefined, "User profile must not carry admin token");
     });
 
-    test("Explicit forceAdmin flag attaches admin token to targeted endpoints", () => {
-        const initialHeaders = {};
+    test("Explicit forceAdmin flag strips bearer headers to targeted endpoints", () => {
+        const initialHeaders = { Authorization: "Bearer customer" };
         const res = withAdminAuth("/api/custom/admin-check", initialHeaders, "GET", true);
-        assert.equal(res.Authorization, `Bearer ${dummyAdminToken}`);
+        assert.equal(res.Authorization, undefined);
     });
 
     test("Absence of token in localStorage leaves headers untouched", () => {
-        window.localStorage.removeItem("auth_admin_token");
+        window.localStorage.removeItem("admin_session_marker");
         const initialHeaders = { "Content-Type": "application/json" };
         const res = withAdminAuth("/api/order/admin/all", initialHeaders, "GET");
         assert.equal(res.Authorization, undefined);

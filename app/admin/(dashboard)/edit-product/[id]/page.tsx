@@ -21,7 +21,7 @@ import {
     SelectValue,
 } from "@/components/ui/select"
 import { resolveMediaUrl } from "@/lib/media"
-import { API_BASE_URL } from "@/lib/api"
+import { API_BASE_URL, storefrontFetch } from "@/lib/api"
 
 export default function EditProductPage() {
     const router = useRouter()
@@ -64,7 +64,7 @@ export default function EditProductPage() {
     useEffect(() => {
         const fetchCollections = async () => {
             try {
-                const res = await fetch(`${API_BASE_URL}/api/marketing-collections`)
+                const res = await storefrontFetch(`${API_BASE_URL}/api/marketing-collections`)
                 const data = await res.json().catch(() => null)
                 if (data && data.success) {
                     setDbCollections(data.data)
@@ -92,7 +92,7 @@ export default function EditProductPage() {
             setLoadState("loading")
             setLoadError(null)
             try {
-                const res = await fetch(`${API_BASE_URL}/api/product/${productId}`);
+                const res = await storefrontFetch(`${API_BASE_URL}/api/product/${productId}`);
                 const data = await res.json().catch(() => null);
                 if (cancelled) return
                 if (res.status === 404 || !data?.success || !data?.product) {

@@ -1,6 +1,6 @@
 "use client"
 
-import { createContext, useContext, useState, useEffect, useCallback, useRef, type ReactNode } from "react"
+import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from "react"
 import type { Product } from "@/lib/products"
 import { useAuth } from "@/context/auth-context"
 import { apiGet, apiPost, apiDelete } from "@/lib/api"
@@ -70,39 +70,27 @@ export function WishlistProvider({ children }: { children: ReactNode }) {
     isAuthRef.current = isAuthenticated
   }, [isAuthenticated])
 
-  // Load wishlist from localStorage on mount
+  const guestKey = "handloomer:guest:wishlist"
+  const started = useRef(false)
   useEffect(() => {
-    const savedWishlist = localStorage.getItem("wishlist")
-    if (savedWishlist) {
+    if (!isAuthenticated) {
       try {
-        setItems(JSON.parse(savedWishlist))
-      } catch {
-        setItems([])
-      }
+        const saved = JSON.parse(localStorage.getItem(guestKey) || "[]")
+        if (Array.isArray(saved)) setItems(saved)
+      } catch {}
     }
     setIsHydrated(true)
-  }, [])
+  }, [isAuthenticated])
 
-  // Save wishlist to localStorage when items change
   useEffect(() => {
-    if (isHydrated) {
-      localStorage.setItem("wishlist", JSON.stringify(items))
+    if (!isHydrated) return
+    if (!isAuthenticated) localStorage.setItem(guestKey, JSON.stringify(items))
+    else if (!started.current) {
+      started.current = true
+      if (loginEvent) void mergeWishlistOnLogin()
+      else void fetchServerWishlist()
     }
-  }, [items, isHydrated])
-
-  // Watch for login events — merge localStorage wishlist with server
-  useEffect(() => {
-    if (loginEvent > 0) {
-      mergeWishlistOnLogin()
-    }
-  }, [loginEvent])
-
-  // If user is already logged in on page load, fetch server wishlist
-  useEffect(() => {
-    if (isAuthenticated && isHydrated) {
-      fetchServerWishlist()
-    }
-  }, [isHydrated]) // Only on initial hydration
+  }, [items, isAuthenticated, isHydrated, loginEvent])
 
   /**
    * Fetch server wishlist and replace local state
@@ -132,12 +120,13 @@ export function WishlistProvider({ children }: { children: ReactNode }) {
     setIsSyncing(true)
     try {
       // Read guest wishlist from localStorage BEFORE it gets overwritten
-      const localWishlist = localStorage.getItem("wishlist")
+      const localWishlist = localStorage.getItem(guestKey)
       const localItems: Product[] = localWishlist ? JSON.parse(localWishlist) : []
 
       if (localItems.length > 0) {
         const productIds = localItems.map(item => item.id)
-        await apiPost('/api/wishlist/sync', { productIds })
+        const result = await apiPost('/api/wishlist/sync', { productIds })
+        if (result?.success) localStorage.removeItem(guestKey)
       }
 
       // Fetch the merged wishlist from server
@@ -189,21 +178,13 @@ export function WishlistProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const totalItems = items.length
+  const value = useMemo(() => ({
+    items, addToWishlist, removeFromWishlist, isInWishlist, clearWishlist,
+    totalItems: items.length, isHydrated, isSyncing,
+  }), [items, addToWishlist, removeFromWishlist, isInWishlist, clearWishlist, isHydrated, isSyncing])
 
   return (
-    <WishlistContext.Provider
-      value={{
-        items,
-        addToWishlist,
-        removeFromWishlist,
-        isInWishlist,
-        clearWishlist,
-        totalItems,
-        isHydrated,
-        isSyncing,
-      }}
-    >
+    <WishlistContext.Provider value={value}>
       {children}
     </WishlistContext.Provider>
   )

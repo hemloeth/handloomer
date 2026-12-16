@@ -34,7 +34,7 @@ export default function TermsOfServicePage() {
           </div>
           <div className="bg-muted/30 rounded-2xl p-8">
             <p className="font-sans text-muted-foreground leading-relaxed mb-4">
-              Welcome to Handloomer. These Terms of Service ("Terms") govern your use of our website located at linensaree.com and our services.
+              Welcome to Handloomer. These Terms of Service ("Terms") govern your use of our website located at handloomer.com and our services.
             </p>
             <p className="font-sans text-muted-foreground leading-relaxed">
               By accessing or using our service, you agree to be bound by these Terms. If you disagree with any part of these terms, then you may not access the service.
@@ -201,7 +201,7 @@ export default function TermsOfServicePage() {
                 Contact Us
               </a>
               <a 
-                href="mailto:linensaree001@gmail.com" 
+                href="mailto:support@handloomer.com"
                 className="inline-flex items-center justify-center px-6 py-3 border border-primary text-primary rounded-lg hover:bg-primary/5 transition-colors font-medium"
               >
                 Email Us

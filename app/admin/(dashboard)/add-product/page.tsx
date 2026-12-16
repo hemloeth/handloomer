@@ -24,7 +24,7 @@ import {
     SelectValue,
 } from "@/components/ui/select"
 import { resolveMediaUrl } from "@/lib/media"
-import { API_BASE_URL } from "@/lib/api"
+import { API_BASE_URL, storefrontFetch } from "@/lib/api"
 
 // No hardcoded categories
 
@@ -77,7 +77,7 @@ export default function AddProductPage() {
     useEffect(() => {
         const fetchCollections = async () => {
             try {
-                const res = await fetch(`${API_BASE_URL}/api/marketing-collections`)
+                const res = await storefrontFetch(`${API_BASE_URL}/api/marketing-collections`)
                 const data = await res.json().catch(() => null)
                 if (data && data.success) {
                     setDbCollections(data.data)

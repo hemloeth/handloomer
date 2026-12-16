@@ -4,7 +4,7 @@ import { useState, useRef } from "react"
 import Image from "next/image"
 import Link from "next/link"
 import { Heart, Share2, Minus, Plus, Check, Play, ChevronLeft, ChevronRight, ShoppingBag } from "lucide-react"
-import { useCart } from "@/context/cart-context"
+import { useAddToCart } from "@/context/cart-context"
 import { useWishlist } from "@/context/wishlist-context"
 import { Button } from "@/components/ui/button"
 import { TrustBadges } from "@/components/common/trust-badges"
@@ -24,10 +24,13 @@ type MediaItem = {
 }
 
 export function ProductDetails({ product }: ProductDetailsProps) {
+  // Desktop grid and mobile carousel coexist for CSS breakpoints. Both
+  // advertise the same lead image so the browser can share the request.
+  const gallerySizes = "(max-width: 1023px) calc(100vw - 32px), (max-width: 1279px) 28vw, (max-width: 1500px) 32vw, 460px"
   const [selectedMedia, setSelectedMedia] = useState(0)
   const [quantity, setQuantity] = useState(1)
   const [isAdded, setIsAdded] = useState(false)
-  const { addToCart } = useCart()
+  const addToCart = useAddToCart()
   const { addToWishlist, removeFromWishlist, isInWishlist } = useWishlist()
 
   // Touch/swipe handling
@@ -150,7 +153,9 @@ export function ProductDetails({ product }: ProductDetailsProps) {
                       width={1000}
                       height={1250}
                       className="w-full h-full object-cover object-top"
-                      priority={index < 2}
+                      sizes={gallerySizes}
+                      loading={index === 0 ? "eager" : "lazy"}
+                      fetchPriority={index === 0 ? "high" : "auto"}
                       draggable={false}
                     />
                   ) : (
@@ -186,7 +191,9 @@ export function ProductDetails({ product }: ProductDetailsProps) {
                     width={1000}
                     height={1250}
                     className="w-full h-full object-cover object-top"
-                    priority
+                    sizes={gallerySizes}
+                    loading="eager"
+                    fetchPriority="high"
                     draggable={false}
                   />
                 ) : (
@@ -252,6 +259,8 @@ export function ProductDetails({ product }: ProductDetailsProps) {
                         src={media.src || "/placeholder.svg"}
                         alt={media.alt || `${product.name} view ${index + 1}`}
                         fill
+                        fetchPriority="low"
+                        sizes="(max-width: 1023px) calc(20vw - 12px), 80px"
                         className="object-cover"
                       />
                     ) : (

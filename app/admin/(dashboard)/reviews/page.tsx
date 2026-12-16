@@ -20,6 +20,7 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { apiGet, apiPut, apiDelete } from "@/lib/api"
+import { useReportStore, storeName } from "../report-store"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
 
@@ -33,6 +34,7 @@ interface AdminReviewProduct {
 }
 
 interface AdminReview {
+  storeId: string
   _id: string
   reviewerName: string
   reviewerEmail?: string
@@ -59,6 +61,7 @@ interface ReviewCounts {
 }
 
 export default function AdminReviewsPage() {
+  const store = useReportStore()
   const [reviews, setReviews] = useState<AdminReview[]>([])
   const [counts, setCounts] = useState<ReviewCounts>({ all: 0, pending: 0, approved: 0, rejected: 0 })
   const [activeTab, setActiveTab] = useState<"pending" | "approved" | "rejected" | "all">("pending")
@@ -75,12 +78,13 @@ export default function AdminReviewsPage() {
       const statusParam = tab === "all" ? "" : `&status=${tab}`
       const res = await apiGet<{
         success: boolean
+        storeId: string
         reviews: AdminReview[]
         counts: ReviewCounts
         pagination: { page: number; limit: number; totalCount: number; totalPages: number }
-      }>(`/api/review/admin/all?page=${pageNum}&limit=20${statusParam}`)
+      }>(`/api/review/admin/all?storeId=${store}&page=${pageNum}&limit=20${statusParam}`)
 
-      if (res.success) {
+      if (res.success && res.storeId === store) {
         setReviews(res.reviews || [])
         if (res.counts) setCounts(res.counts)
         if (res.pagination) setTotalPages(res.pagination.totalPages || 1)
@@ -91,7 +95,7 @@ export default function AdminReviewsPage() {
     } finally {
       setIsLoading(false)
     }
-  }, [activeTab, page])
+  }, [activeTab, page, store])
 
   useEffect(() => {
     fetchReviews(activeTab, page)
@@ -102,7 +106,7 @@ export default function AdminReviewsPage() {
     try {
       const res = await apiPut<{ success: boolean; message?: string }>(
         `/api/review/admin/${reviewId}/status`,
-        { status: newStatus }
+        { status: newStatus, storeId: reviews.find(r => r._id === reviewId)?.storeId }
       )
       if (res.success) {
         toast.success(
@@ -128,7 +132,7 @@ export default function AdminReviewsPage() {
 
     setUpdatingId(reviewId)
     try {
-      const res = await apiDelete<{ success: boolean; message?: string }>(`/api/review/${reviewId}`)
+      const res = await apiDelete<{ success: boolean; message?: string }>(`/api/review/admin/${reviewId}`, { storeId: reviews.find(r => r._id === reviewId)?.storeId })
       if (res.success) {
         toast.success("Review deleted successfully.")
         await fetchReviews(activeTab, page)
@@ -373,6 +377,7 @@ export default function AdminReviewsPage() {
                       <div className="flex items-center justify-end gap-1.5">
                         <span className="font-medium text-foreground text-sm">
                           {review.reviewerName || "Anonymous"}
+                          <span className="block text-xs text-muted-foreground">{storeName(review.storeId)}</span>
                         </span>
                         {review.user ? (
                           <span

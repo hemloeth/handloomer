@@ -7,7 +7,8 @@ import { ReviewCard } from "@/components/reviews/review-card"
 import { WriteReviewForm } from "@/components/reviews/write-review-form"
 import { Button } from "@/components/ui/button"
 import { getReviewStats, type Review } from "@/lib/reviews"
-import { apiGet } from "@/lib/api"
+import { useAuth } from "@/context/auth-context"
+import { apiGet, STORE_ID } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
 interface ProductReviewsProps {
@@ -19,33 +20,44 @@ interface ProductReviewsProps {
 type SortOption = 'newest' | 'oldest' | 'highest' | 'lowest' | 'helpful'
 type FilterOption = 'all' | '5' | '4' | '3' | '2' | '1' | 'with-media'
 
-export function ProductReviews({ productId, productName, className }: ProductReviewsProps) {
+export function ProductReviews(props: ProductReviewsProps) {
+  const { user, isHydrated } = useAuth()
+  if (!isHydrated) return null
+  return <ReviewList key={props.productId + ":" + (user?._id ?? "guest")} {...props} />
+}
+
+function ReviewList({ productId, productName, className }: ProductReviewsProps) {
   const [showWriteReview, setShowWriteReview] = useState(false)
   const [sortBy, setSortBy] = useState<SortOption>('newest')
   const [filterBy, setFilterBy] = useState<FilterOption>('all')
   const [showAllReviews, setShowAllReviews] = useState(false)
+  const [stats, setStats] = useState(() => getReviewStats([]))
   const [allReviews, setAllReviews] = useState<Review[]>([])
   const [isLoading, setIsLoading] = useState(true)
 
-  const fetchReviews = async () => {
-    setIsLoading(true)
-    try {
-      const res = await apiGet(`/api/review/product/${productId}?limit=100`)
-      if (res.success) {
-        setAllReviews(res.reviews)
-      }
-    } catch (error) {
-      console.error("Failed to fetch reviews:", error)
-    } finally {
-      setIsLoading(false)
-    }
-  }
+  const [refresh, setRefresh] = useState(0)
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
-    fetchReviews()
-  }, [productId])
+    let current = true
+    setIsLoading(true)
+    setFailed(false)
+    apiGet(`/api/review/product/${productId}?limit=50`).then(res => {
+      if (!current) return
+      if (res.success && res.storeId === STORE_ID && res.stats && Array.isArray(res.reviews)) {
+        setAllReviews(res.reviews)
+        setStats(res.stats)
+      }
+      else setFailed(true)
+    }).catch(() => {
+      if (current) setFailed(true)
+    }).finally(() => {
+      if (current) setIsLoading(false)
+    })
+    return () => { current = false }
+  }, [productId, refresh])
 
-  const stats = getReviewStats(allReviews)
+
 
   // Filter reviews
   const filteredReviews = allReviews.filter(review => {
@@ -101,10 +113,16 @@ export function ProductReviews({ productId, productName, className }: ProductRev
             <div className="flex items-center justify-center p-8">
               <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
             </div>
+          ) : failed ? (
+            <div className="text-center py-6" role="alert">
+              <p>Reviews could not be loaded.</p>
+              <Button variant="outline" onClick={() => setRefresh(n => n + 1)}>Try again</Button>
+            </div>
           ) : (
             <>
               {/* Review Summary */}
-              <ReviewSummary productId={productId} reviews={allReviews} />
+              <ReviewSummary stats={stats} />
+              {stats.totalReviews > allReviews.length && <p>Showing the latest {allReviews.length} approved reviews.</p>}
 
               {/* Write Review Button */}
               <div className="flex justify-center">
@@ -126,7 +144,7 @@ export function ProductReviews({ productId, productName, className }: ProductRev
                   onCancel={() => setShowWriteReview(false)}
                   onSubmit={() => {
                     setShowWriteReview(false);
-                    fetchReviews(); // Refresh after submit
+                    setRefresh(n => n + 1)
                   }}
                 />
               )}
@@ -193,7 +211,7 @@ export function ProductReviews({ productId, productName, className }: ProductRev
                             variant="outline"
                             onClick={() => setShowAllReviews(true)}
                           >
-                            Show All Reviews ({sortedReviews.length})
+                            Show More Reviews ({sortedReviews.length})
                           </Button>
                         </div>
                       )}

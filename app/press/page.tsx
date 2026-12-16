@@ -86,7 +86,7 @@ export default function PressPage() {
                 <div className="space-y-4">
                   <div>
                     <h3 className="font-sans font-medium mb-1">Press Contact</h3>
-                    <p className="font-sans text-muted-foreground">press@linensaree.com</p>
+                    <p className="font-sans text-muted-foreground">support@handloomer.com</p>
                   </div>
                   <div>
                     <h3 className="font-sans font-medium mb-1">Phone</h3>
@@ -268,7 +268,7 @@ export default function PressPage() {
             </p>
             <div className="flex flex-col sm:flex-row gap-4 justify-center">
               <a 
-                href="mailto:press@linensaree.com" 
+                href="mailto:support@handloomer.com"
                 className="inline-flex items-center justify-center px-8 py-4 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors font-medium"
               >
                 Contact Press Team

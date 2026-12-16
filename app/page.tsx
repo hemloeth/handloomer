@@ -13,7 +13,7 @@ import { apiServerGet } from "@/lib/api"
 import { fetchNewestProducts } from "@/lib/products"
 
 async function HeroSection() {
-  const data = await apiServerGet('/api/hero', { revalidate: 60 }).catch(() => null)
+  const data = await apiServerGet('/api/hero', { cache: 'no-store' }).catch(() => null)
   return <AutoScrollHero initialSlides={data?.slides ?? []} />
 }
 
@@ -27,13 +27,15 @@ async function CategoriesSection() {
   return <CategoryGrid initialCategories={data?.categories ?? []} />
 }
 
+export const dynamic = "force-dynamic"
+
 export default function Home() {
   // Shell renders immediately; each section streams independently behind
   // Suspense so one slow API can't block the logo/Home click feedback.
   return (
     <main className="min-h-screen">
       <Header />
-      <Suspense fallback={<div className="min-h-[540px] bg-muted animate-pulse" />}>
+      <Suspense fallback={<div aria-hidden="true" style={{ marginTop: "var(--header-offset)", height: "calc(100vh - var(--header-offset))" }} className="min-h-[540px] max-h-[860px] bg-muted animate-pulse" />}>
         <HeroSection />
       </Suspense>
       <div>

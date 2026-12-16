@@ -19,9 +19,9 @@ const {
     isAdminEndpoint,
     buildDedupeKey,
     withAdminAuth,
-    setAdminToken,
-    clearAdminToken,
-    getAdminToken,
+    setAdminSessionMarker,
+    clearAdminSessionMarker,
+    getAdminSessionMarker,
     subscribeAdminSession,
     getAdminSessionListenerCount,
     apiGet,
@@ -43,7 +43,7 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
     beforeEach(() => {
         globalThis.document.body.innerHTML = "";
         globalThis.window.localStorage.clear();
-        clearAdminToken();
+        clearAdminSessionMarker();
         originalFetch = globalThis.fetch;
     });
 
@@ -51,7 +51,7 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
         cleanup();
         globalThis.fetch = originalFetch;
         globalThis.window.localStorage.clear();
-        clearAdminToken();
+        clearAdminSessionMarker();
         globalThis.document.body.innerHTML = "";
     });
 
@@ -59,14 +59,14 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
     // SECTION 1: API CLIENT SPECIFICATIONS & DEDUPLICATION (Tasks 1 & Scenarios 13, 14)
     // =========================================================================
     describe("API Client Specifications & Deduplication", () => {
-        test("1. Orders GET (/api/order/admin/all) carries the admin bearer token", () => {
-            setAdminToken("admin_token_alpha");
+        test("1. Orders GET (/api/order/admin/all) keeps the session marker out of request headers", () => {
+            setAdminSessionMarker("admin_token_alpha");
             const headers = withAdminAuth("/api/order/admin/all?page=1&limit=20", {}, "GET");
-            assert.equal(headers.Authorization, "Bearer admin_token_alpha");
+            assert.equal(headers.Authorization, undefined);
         });
 
         test("2. Customer requests do not inherit the admin bearer token", () => {
-            setAdminToken("admin_token_alpha");
+            setAdminSessionMarker("admin_token_alpha");
             const customerEndpoints = [
                 "/api/order/create",
                 "/api/order/my-orders",
@@ -88,7 +88,7 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
             globalThis.fetch = async (url, options) => {
                 const headers = options?.headers || {};
                 const authHeader = headers["Authorization"] || headers["authorization"];
-                fetchCalls.push({ url, authHeader });
+                fetchCalls.push({ url, authHeader, credentials: options.credentials });
 
                 if (fetchCalls.length === 1) {
                     return new Promise((resolve) => {
@@ -111,10 +111,10 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
                 }
             };
 
-            setAdminToken("token_A");
+            setAdminSessionMarker("token_A");
             const promiseA = apiGet("/api/order/admin/all?page=1&limit=20");
 
-            setAdminToken("token_B");
+            setAdminSessionMarker("token_B");
             const promiseB = apiGet("/api/order/admin/all?page=1&limit=20");
 
             resolveFirstFetch();
@@ -123,8 +123,12 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
             const [resA, resB] = await Promise.all([promiseA, promiseB]);
 
             assert.equal(fetchCalls.length, 2, "Must execute two separate network calls, no deduplication merge");
-            assert.equal(fetchCalls[0].authHeader, "Bearer token_A", "First call must carry Token A");
-            assert.equal(fetchCalls[1].authHeader, "Bearer token_B", "Second call must carry Token B");
+            for (const call of fetchCalls) {
+                assert.ok(call.url.startsWith('/admin-session/api/order/admin/'));
+                assert.equal(call.credentials, 'include');
+            }
+            assert.equal(fetchCalls[0].authHeader, undefined);
+            assert.equal(fetchCalls[1].authHeader, undefined);
             assert.equal(resA.tokenUsed, "token_A");
             assert.equal(resB.tokenUsed, "token_B");
         });
@@ -171,7 +175,7 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
     // =========================================================================
     describe("Task 1 - Search & Filter Preservation on Session Change", () => {
         test("1. Set search='linen', status='delivered', then replace token -> outgoing request carries both filters, page=1, and new token", async () => {
-            setAdminToken("token_alpha");
+            setAdminSessionMarker("token_alpha");
             const outgoingRequests = [];
 
             globalThis.fetch = async (url, options) => {
@@ -201,14 +205,14 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
 
             // Admin token is replaced
             await act(async () => {
-                setAdminToken("token_beta");
+                setAdminSessionMarker("token_beta");
             });
 
             // Verify the session-triggered refetch occurred
             assert.ok(outgoingRequests.length >= 1, "Refetch must fire on token replacement");
             const latestRequest = outgoingRequests[outgoingRequests.length - 1];
 
-            assert.equal(latestRequest.auth, "Bearer token_beta", "Request must carry the new bearer token");
+            assert.equal(latestRequest.auth, undefined);
             assert.match(latestRequest.url, /search=linen/, "Must carry selected search filter 'linen'");
             assert.match(latestRequest.url, /status=delivered/, "Must carry selected status filter 'delivered'");
             assert.match(latestRequest.url, /page=1/, "Must reset pagination to page 1");
@@ -216,7 +220,7 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
         });
 
         test("2. Resolve an old-session response afterward; it must not change the list", async () => {
-            setAdminToken("token_A");
+            setAdminSessionMarker("token_A");
             let resolveRequestA;
             let resolveRequestB;
             let callIndex = 0;
@@ -254,7 +258,7 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
 
             // Token changes to B
             await act(async () => {
-                setAdminToken("token_B");
+                setAdminSessionMarker("token_B");
             });
 
             // Resolve fresh B first
@@ -275,7 +279,7 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
         });
 
         test("3. Cross-tab session-change event preserves search/status selection", async () => {
-            setAdminToken("token_tab1");
+            setAdminSessionMarker("token_tab1");
             const requestedUrls = [];
 
             globalThis.fetch = async (url, options) => {
@@ -301,11 +305,11 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
             });
 
             // Cross-tab storage change event
-            globalThis.window.localStorage.setItem("auth_admin_token", "token_tab2");
+            globalThis.window.localStorage.setItem("admin_session_marker", "token_tab2");
             await act(async () => {
                 globalThis.window.dispatchEvent(
                     new globalThis.window.StorageEvent("storage", {
-                        key: "auth_admin_token",
+                        key: "admin_session_marker",
                         newValue: "token_tab2",
                     })
                 );
@@ -313,14 +317,14 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
 
             assert.ok(requestedUrls.length >= 1);
             const latest = requestedUrls[requestedUrls.length - 1];
-            assert.equal(latest.auth, "Bearer token_tab2");
+            assert.equal(latest.auth, undefined);
             assert.match(latest.url, /search=chanderi/);
             assert.match(latest.url, /status=shipped/);
             assert.match(latest.url, /page=1/);
         });
 
         test("4. Change the filter again while the session-triggered request is pending -> only newest selection updates the visible list", async () => {
-            setAdminToken("token_X");
+            setAdminSessionMarker("token_X");
             let resolveSessionRequest;
             let resolveNewFilterRequest;
             let callIndex = 0;
@@ -360,7 +364,7 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
 
             // Trigger session change (which fires request 1)
             await act(async () => {
-                setAdminToken("token_Y");
+                setAdminSessionMarker("token_Y");
             });
 
             // While session request is in flight, user changes filter to "shipped"
@@ -383,7 +387,7 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
         });
 
         test("5. Logout does not refetch protected orders", async () => {
-            setAdminToken("token_logged_in");
+            setAdminSessionMarker("token_logged_in");
             let fetchCallCount = 0;
 
             globalThis.fetch = async () => {
@@ -408,7 +412,7 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
 
             // Admin logs out
             await act(async () => {
-                clearAdminToken();
+                clearAdminSessionMarker();
             });
 
             assert.equal(fetchCallCount, countBefore, "Logout must not initiate any refetch");
@@ -427,7 +431,7 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
         });
 
         test("7. Open order details, then return 401 on refresh -> details close, rows disappear, loading reset, sign-in appears", async () => {
-            setAdminToken("expired_token");
+            setAdminSessionMarker("expired_token");
             let attempt = 0;
             globalThis.fetch = async () => {
                 attempt++;
@@ -477,7 +481,7 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
         });
 
         test("8. Open order details, then return 403 on refresh -> details close, rows disappear, loading reset, access-denied appears", async () => {
-            setAdminToken("restricted_token");
+            setAdminSessionMarker("restricted_token");
             let attempt = 0;
             globalThis.fetch = async () => {
                 attempt++;
@@ -524,7 +528,7 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
         });
 
         test("9. For each order-action dialog, return 401/403 from its request -> dialog and protected values clear", async () => {
-            setAdminToken("test_token");
+            setAdminSessionMarker("test_token");
             const { result } = renderHook(() => useAdminOrders({ autoFetch: false }));
 
             // Test Hold Dialog on 401
@@ -590,7 +594,7 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
         });
 
         test("10. Late SKU search response cannot reopen modal or restore data after auth cleanup", async () => {
-            setAdminToken("admin_token");
+            setAdminSessionMarker("admin_token");
             let resolveSku;
             globalThis.fetch = async (url) => {
                 if (url.includes("/api/product/by-sku")) {
@@ -645,7 +649,7 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
         });
 
         test("11. Late action response cannot refetch or restore cleared state after session invalidation", async () => {
-            setAdminToken("admin_token");
+            setAdminSessionMarker("admin_token");
             let resolveHold;
             let ordersFetchCount = 0;
 
@@ -707,7 +711,7 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
     // =========================================================================
     describe("Task 2 - Actual Visible Orders UI Tests", () => {
         test("UI 1. Successful response renders identifiable order rows", async () => {
-            setAdminToken("valid_admin_token");
+            setAdminSessionMarker("valid_admin_token");
             globalThis.fetch = async () => ({
                 ok: true,
                 status: 200,
@@ -746,7 +750,7 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
         });
 
         test("UI 2. Failed initial request shows an error and Retry", async () => {
-            setAdminToken("valid_admin_token");
+            setAdminSessionMarker("valid_admin_token");
             globalThis.fetch = async () => ({
                 ok: false,
                 status: 400,
@@ -764,7 +768,7 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
         });
 
         test("UI 3. Clicking Retry loads rows and clears the error", async () => {
-            setAdminToken("valid_admin_token");
+            setAdminSessionMarker("valid_admin_token");
             let attempt = 0;
             globalThis.fetch = async () => {
                 attempt++;
@@ -804,7 +808,7 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
         });
 
         test("UI 4. Failed refresh keeps old rows with a visible outdated-data warning", async () => {
-            setAdminToken("valid_admin_token");
+            setAdminSessionMarker("valid_admin_token");
             let attempt = 0;
             globalThis.fetch = async () => {
                 attempt++;
@@ -846,7 +850,7 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
         });
 
         test("UI 5. Successful empty response shows the empty state", async () => {
-            setAdminToken("valid_admin_token");
+            setAdminSessionMarker("valid_admin_token");
             globalThis.fetch = async () => ({
                 ok: true,
                 status: 200,
@@ -862,7 +866,7 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
         });
 
         test("UI 6. Render both Sign In error states and verify the links target /admin", async () => {
-            setAdminToken("expired_token");
+            setAdminSessionMarker("expired_token");
             globalThis.fetch = async () => ({
                 ok: false,
                 status: 401,
@@ -884,7 +888,7 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
         });
 
         test("UI 7. Open order details using the actual UI, then trigger 401/403: details close, rows disappear, and loading ends", async () => {
-            setAdminToken("valid_admin_token");
+            setAdminSessionMarker("valid_admin_token");
             let attempt = 0;
             globalThis.fetch = async () => {
                 attempt++;
@@ -952,7 +956,7 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
         });
 
         test("UI 8. Open an order-action dialog, then change/logout the session: dialog closes and sensitive form values clear", async () => {
-            setAdminToken("valid_admin_token");
+            setAdminSessionMarker("valid_admin_token");
             globalThis.fetch = async () => ({
                 ok: true,
                 status: 200,
@@ -998,7 +1002,7 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
 
             // Invalidate session via logout
             await act(async () => {
-                clearAdminToken();
+                clearAdminSessionMarker();
             });
 
             // Dialog, order, and sensitive values are cleared immediately
@@ -1011,7 +1015,7 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
         });
 
         test("UI 9. Change search/status through actual controls, then replace the token: outgoing request and rendered results match the selected filters", async () => {
-            setAdminToken("token_alpha");
+            setAdminSessionMarker("token_alpha");
             const outgoingUrls = [];
 
             globalThis.fetch = async (url, options) => {
@@ -1049,12 +1053,12 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
 
             // Now replace the token
             await act(async () => {
-                setAdminToken("token_beta");
+                setAdminSessionMarker("token_beta");
             });
 
             // Verify the outgoing request carried the selected filters
             const lastCall = outgoingUrls[outgoingUrls.length - 1];
-            assert.equal(lastCall.auth, "Bearer token_beta");
+            assert.equal(lastCall.auth, undefined);
             assert.match(lastCall.url, /search=linen/);
             assert.match(lastCall.url, /status=shipped/);
             assert.match(lastCall.url, /page=1/);
@@ -1065,7 +1069,7 @@ describe("Admin Orders Request Isolation & Error States Test Suite", () => {
         });
 
         test("UI 10. Resolve requests out of order: stale rows must never replace the latest results", async () => {
-            setAdminToken("valid_admin_token");
+            setAdminSessionMarker("valid_admin_token");
             let resolveSlowPlaced;
             let resolveFastDelivered;
             let callIndex = 0;

@@ -40,6 +40,57 @@ const navLinks: NavLink[] = [
   { name: "Sale", href: "/categories/sale" },
 ]
 
+// Isolate frequent overlay updates from both navigation trees.
+function HeaderCart() {
+  const { totalItems, setIsCartOpen, isHydrated } = useCart()
+  return (
+    <button
+      className="p-1.5 sm:p-2 hover:bg-muted rounded-full transition-colors relative"
+      aria-label="Cart"
+      onClick={() => setIsCartOpen(true)}
+      suppressHydrationWarning
+    >
+      <ShoppingBag className="w-5 h-5" />
+      {isHydrated && totalItems > 0 && (
+        <span className="absolute -top-0.5 -right-0.5 sm:-top-1 sm:-right-1 w-4 h-4 sm:w-5 sm:h-5 bg-primary text-primary-foreground text-[10px] sm:text-xs flex items-center justify-center rounded-full">
+          {totalItems}
+        </span>
+      )}
+    </button>
+  )
+}
+
+function HeaderSearch() {
+  const [isSearchOpen, setIsSearchOpen] = useState(false)
+  // Handle keyboard shortcut for search (Ctrl/Cmd + K)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+        e.preventDefault()
+        setIsSearchOpen(true)
+      }
+    }
+
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [])
+
+  return (
+    <>
+      <button
+        className="p-1.5 sm:p-2 hover:bg-muted rounded-full transition-colors group relative cursor-pointer"
+        aria-label="Search (Ctrl+K)"
+        onClick={() => setIsSearchOpen(true)}
+        title="Search (Ctrl+K)"
+        suppressHydrationWarning
+      >
+        <Search className="w-5 h-5" />
+      </button>
+      {isSearchOpen && <SearchModal isOpen onClose={() => setIsSearchOpen(false)} />}
+    </>
+  )
+}
+
 export function Header() {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [expandedMenus, setExpandedMenus] = useState<Record<string, boolean>>({})
@@ -48,11 +99,9 @@ export function Header() {
   const toggleExpandedMenu = (menuName: string) => {
     setExpandedMenus(prev => ({ ...prev, [menuName]: !prev[menuName] }))
   }
-  const [isSearchOpen, setIsSearchOpen] = useState(false)
   const [marketingCollections, setMarketingCollections] = useState<any[]>([])
   const [headerCategories, setHeaderCategories] = useState<any[]>([])
   const [isAnnouncementVisible, setIsAnnouncementVisible] = useState(true)
-  const { totalItems, setIsCartOpen, isHydrated } = useCart()
   const { totalItems: wishlistItems, isHydrated: wishlistHydrated } = useWishlist()
   const { isAuthenticated, isHydrated: authHydrated, user, logout } = useAuth()
 
@@ -113,19 +162,6 @@ export function Header() {
     return () => { cancelled = true }
   }, [])
 
-  // Handle keyboard shortcut for search (Ctrl/Cmd + K)
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
-        e.preventDefault()
-        setIsSearchOpen(true)
-      }
-    }
-
-    document.addEventListener('keydown', handleKeyDown)
-    return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [])
-
   // Single owner of --header-offset. globals.css provides the deterministic
   // first-paint value; this only refines it post-hydration for live changes
   // (announcement close, resize, font swap) where measured === CSS initially,
@@ -146,7 +182,7 @@ export function Header() {
   }, [])
 
   return (
-    <header id="main-header" className="fixed top-0 left-0 right-0 z-50 bg-background/95 backdrop-blur-sm border-b border-border">
+    <header id="main-header" className="fixed top-0 left-0 right-0 z-50 bg-background lg:bg-background/95 lg:backdrop-blur-sm border-b border-border">
       {/* Top Bar */}
       {isAnnouncementVisible && (
         <div className="bg-foreground text-background overflow-hidden relative">
@@ -193,7 +229,7 @@ export function Header() {
                 width={160}
                 height={80}
                 className="h-11 lg:h-14 w-auto object-contain invert mix-blend-multiply"
-                priority
+                loading="eager"
               />
             </Link>
           </div>
@@ -210,6 +246,7 @@ export function Header() {
                   onMouseLeave={() => setActiveSubmenu(null)}
                 >
                   <Link
+                    prefetch={false}
                     href={link.href}
                     className={cn(
                       "text-xs font-sans tracking-wide uppercase whitespace-nowrap text-foreground/80 hover:text-foreground transition-colors flex items-center gap-1",
@@ -304,16 +341,8 @@ export function Header() {
 
             {/* Icons */}
             <div className="flex items-center gap-0.5 sm:gap-2">
-              <button
-                className="p-1.5 sm:p-2 hover:bg-muted rounded-full transition-colors group relative cursor-pointer"
-                aria-label="Search (Ctrl+K)"
-                onClick={() => setIsSearchOpen(true)}
-                title="Search (Ctrl+K)"
-                suppressHydrationWarning
-              >
-                <Search className="w-5 h-5" />
-              </button>
-              <Link href="/wishlist" className="p-1.5 sm:p-2 hover:bg-muted rounded-full transition-colors relative" aria-label="Wishlist" suppressHydrationWarning>
+              <HeaderSearch />
+              <Link prefetch={false} href="/wishlist" className="p-1.5 sm:p-2 hover:bg-muted rounded-full transition-colors relative" aria-label="Wishlist" suppressHydrationWarning>
                 <Heart className="w-5 h-5" />
                 {wishlistHydrated && wishlistItems > 0 && (
                   <span className="absolute -top-0.5 -right-0.5 sm:-top-1 sm:-right-1 w-4 h-4 sm:w-5 sm:h-5 bg-primary text-primary-foreground text-[10px] sm:text-xs flex items-center justify-center rounded-full">
@@ -322,7 +351,7 @@ export function Header() {
                 )}
               </Link>
               <div className="relative group">
-                <Link href={authHydrated && isAuthenticated ? "/account" : "/account/login"} className="p-1.5 sm:p-2 hover:bg-muted rounded-full transition-colors flex items-center" aria-label="Account" suppressHydrationWarning>
+                <Link prefetch={false} href={authHydrated && isAuthenticated ? "/account" : "/account/login"} className="p-1.5 sm:p-2 hover:bg-muted rounded-full transition-colors flex items-center" aria-label="Account" suppressHydrationWarning>
                   <User className="w-5 h-5" />
                 </Link>
                 {/* Desktop dropdown - only show on hover for larger screens */}
@@ -330,19 +359,19 @@ export function Header() {
                   <div className="bg-background border border-border shadow-lg py-2 min-w-[160px]">
                     {authHydrated && isAuthenticated ? (
                       <>
-                        <Link
+                        <Link prefetch={false}
                           href="/account"
                           className="block px-4 py-2 text-sm hover:bg-muted transition-colors"
                         >
                           My Account
                         </Link>
-                        <Link
+                        <Link prefetch={false}
                           href="/orders"
                           className="block px-4 py-2 text-sm hover:bg-muted transition-colors"
                         >
                           My Orders
                         </Link>
-                        <Link
+                        <Link prefetch={false}
                           href="/track-order"
                           className="block px-4 py-2 text-sm hover:bg-muted transition-colors"
                         >
@@ -350,7 +379,7 @@ export function Header() {
                         </Link>
                         <div className="border-t border-border my-1" />
                         <button
-                          onClick={() => { logout(); window.location.href = '/account/login'; }}
+                          onClick={async () => { if (await logout()) window.location.href = '/account/login'; }}
                           className="block w-full text-left px-4 py-2 text-sm text-destructive hover:bg-muted transition-colors"
                         >
                           Sign Out
@@ -358,13 +387,13 @@ export function Header() {
                       </>
                     ) : (
                       <>
-                        <Link
+                        <Link prefetch={false}
                           href="/account/login"
                           className="block px-4 py-2 text-sm hover:bg-muted transition-colors"
                         >
                           Login
                         </Link>
-                        <Link
+                        <Link prefetch={false}
                           href="/account/login"
                           className="block px-4 py-2 text-sm hover:bg-muted transition-colors"
                         >
@@ -375,19 +404,7 @@ export function Header() {
                   </div>
                 </div>
               </div>
-              <button
-                className="p-1.5 sm:p-2 hover:bg-muted rounded-full transition-colors relative"
-                aria-label="Cart"
-                onClick={() => setIsCartOpen(true)}
-                suppressHydrationWarning
-              >
-                <ShoppingBag className="w-5 h-5" />
-                {isHydrated && totalItems > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 sm:-top-1 sm:-right-1 w-4 h-4 sm:w-5 sm:h-5 bg-primary text-primary-foreground text-[10px] sm:text-xs flex items-center justify-center rounded-full">
-                    {totalItems}
-                  </span>
-                )}
-              </button>
+              <HeaderCart />
             </div>
           </div>
         </div>
@@ -431,6 +448,7 @@ export function Header() {
                     </button>
                   ) : (
                     <Link
+                      prefetch={false}
                       href={link.href}
                       className={cn(
                         "block py-4 text-base font-sans tracking-wide text-foreground hover:text-primary transition-colors",
@@ -510,8 +528,6 @@ export function Header() {
 
       </div>
 
-      {/* Search Modal */}
-      <SearchModal isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} />
     </header>
   )
 }

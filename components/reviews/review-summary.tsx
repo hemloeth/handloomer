@@ -1,17 +1,15 @@
 "use client"
 
 import { StarRating } from "@/components/common/star-rating"
-import { getReviewStats, type ReviewStats, type Review } from "@/lib/reviews"
+import type { ReviewStats } from "@/lib/reviews"
 import { cn } from "@/lib/utils"
 
 interface ReviewSummaryProps {
-  productId: string
-  reviews: Review[]
+  stats: ReviewStats
   className?: string
 }
 
-export function ReviewSummary({ productId, reviews, className }: ReviewSummaryProps) {
-  const stats = getReviewStats(reviews)
+export function ReviewSummary({ stats, className }: ReviewSummaryProps) {
 
   if (stats.totalReviews === 0) {
     return (

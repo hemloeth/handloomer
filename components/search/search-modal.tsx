@@ -34,19 +34,16 @@ const QUICK_CATEGORIES = [
 ]
 
 export function SearchModal({ isOpen, onClose }: SearchModalProps) {
+  const [showSuggestions, setShowSuggestions] = useState(false)
   const [query, setQuery] = useState('')
   const [liveResults, setLiveResults] = useState<Product[]>([])
   const [featuredProducts, setFeaturedProducts] = useState<Product[]>([])
   const [recentSearches, setRecentSearches] = useState<string[]>([])
   const [isLoading, setIsLoading] = useState(false)
-  const [mounted, setMounted] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const searchGenRef = useRef(0)
   const router = useRouter()
 
-  useEffect(() => {
-    setMounted(true)
-  }, [])
 
   // Load recent searches from localStorage
   useEffect(() => {
@@ -95,23 +92,22 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
     }
   }
 
-  // Focus input automatically and lock background scroll when modal opens
+  // Focus on mount, in the opening user gesture. Let the input paint before
+  // starting the suggestion grid and its network requests.
   useEffect(() => {
-    if (isOpen) {
-      setTimeout(() => {
-        inputRef.current?.focus()
-      }, 100)
-      document.body.style.overflow = 'hidden'
-      document.documentElement.style.overflow = 'hidden'
-    } else {
-      document.body.style.overflow = ''
-      document.documentElement.style.overflow = ''
-      setQuery('')
-    }
-
+    if (!isOpen) return
+    const body = document.body.style
+    const root = document.documentElement.style
+    const oldBody = body.overflow
+    const oldRoot = root.overflow
+    body.overflow = root.overflow = "hidden"
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setShowSuggestions(true))
+    })
     return () => {
-      document.body.style.overflow = ''
-      document.documentElement.style.overflow = ''
+      cancelAnimationFrame(frame)
+      body.overflow = oldBody
+      root.overflow = oldRoot
     }
   }, [isOpen])
 
@@ -128,7 +124,7 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
 
   // Load featured / suggested products once when modal opens
   useEffect(() => {
-    if (!isOpen) return
+    if (!isOpen || !showSuggestions) return
     let cancelled = false
     const fetchFeatured = async () => {
       try {
@@ -140,13 +136,13 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
     }
     fetchFeatured()
     return () => { cancelled = true }
-  }, [isOpen])
+  }, [isOpen, showSuggestions])
 
   // Debounced real-time backend search across all products (full catalog & SKU priority)
   useEffect(() => {
     const trimmed = query.trim()
     if (!trimmed) {
-      setLiveResults([])
+      setLiveResults(previous => previous.length ? [] : previous)
       setIsLoading(false)
       return
     }
@@ -171,7 +167,10 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
       }
     }, 250)
 
-    return () => clearTimeout(timer)
+    return () => {
+      clearTimeout(timer)
+      searchGenRef.current++
+    }
   }, [query])
 
   const handleFullSearch = (searchQuery: string) => {
@@ -195,20 +194,20 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
     router.push(`/product/${product.slug}`)
   }
 
-  if (!isOpen || !mounted) return null
+  if (!isOpen || typeof document === "undefined") return null
 
   return createPortal(
     <div 
-      className="fixed inset-0 z-[99999] flex items-start justify-center pt-8 sm:pt-14 md:pt-20 p-3 sm:p-4 md:p-6 lg:p-10 bg-black/75 backdrop-blur-md animate-in fade-in duration-200 overflow-y-auto overscroll-contain"
+      className="fixed inset-0 z-[99999] flex items-start justify-center pt-8 sm:pt-14 md:pt-20 p-3 sm:p-4 md:p-6 lg:p-10 bg-black/75 sm:backdrop-blur-md sm:animate-in sm:fade-in sm:duration-200 overflow-y-auto overscroll-contain"
       onClick={onClose}
       onWheel={(e) => e.stopPropagation()}
     >
       <div 
-        className="w-full max-w-4xl bg-background border border-border/80 shadow-2xl rounded-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in zoom-in-95 slide-in-from-top-4 duration-300 relative overscroll-contain"
+        className="w-full max-w-4xl bg-background border border-border/80 shadow-2xl rounded-2xl overflow-hidden flex flex-col max-h-[90vh] sm:animate-in sm:zoom-in-95 sm:slide-in-from-top-4 sm:duration-300 relative overscroll-contain"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Search Bar */}
-        <form onSubmit={handleSubmit} className="relative border-b border-border bg-background/80 backdrop-blur-md p-4 sm:p-5 flex items-center gap-3">
+        <form onSubmit={handleSubmit} className="relative border-b border-border bg-background sm:bg-background/80 sm:backdrop-blur-md p-4 sm:p-5 flex items-center gap-3">
           <div className="flex items-center justify-center w-10 h-10 rounded-full bg-primary/10 text-primary shrink-0">
             <Search className="w-5 h-5" />
           </div>
@@ -216,6 +215,7 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
           <div className="flex-1 relative min-w-0">
             <input
               ref={inputRef}
+              autoFocus
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -391,7 +391,7 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
                 </div>
               )}
             </div>
-          ) : (
+          ) : !showSuggestions ? null : (
             /* STATE 2: Query is Empty (Initial Clean State) */
             <div className="space-y-6">
               {/* Recent Searches */}
@@ -441,7 +441,7 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
                   {QUICK_CATEGORIES.map((cat) => (
-                    <Link
+                    <Link prefetch={false}
                       key={cat.name}
                       href={cat.href}
                       onClick={onClose}
@@ -461,7 +461,7 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
                     <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                       Featured In Catalog
                     </span>
-                    <Link
+                    <Link prefetch={false}
                       href="/best-sellers"
                       onClick={onClose}
                       className="text-xs text-primary font-semibold hover:underline"

@@ -1,5 +1,7 @@
 "use client"
 
+import { useState } from "react"
+import { useInView } from "react-intersection-observer"
 import Link from "next/link"
 import { ArrowRight } from "lucide-react"
 import { ProductCard } from "@/components/products/product-card"
@@ -17,6 +19,11 @@ import type { Product } from "@/lib/products"
  */
 export function NewCollections({ initialProducts = [] }: { initialProducts?: Product[] }) {
   const products = initialProducts
+  const { ref, inView } = useInView({ triggerOnce: true, fallbackInView: true })
+  const [focused, setFocused] = useState(false)
+  // Keep every product linked in the HTML. Mount the offscreen galleries and
+  // cart controls when the first row comes into view or receives focus.
+  const showAll = inView || focused
 
   return (
     <section className="py-16 md:py-20 bg-background">
@@ -39,11 +46,16 @@ export function NewCollections({ initialProducts = [] }: { initialProducts?: Pro
         </div>
 
         {/* Products Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-4 lg:grid-cols-4 gap-4 sm:gap-6 lg:gap-8">
+        <div ref={ref} onFocusCapture={() => setFocused(true)} className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-4 lg:grid-cols-4 gap-4 sm:gap-6 lg:gap-8">
           {products.length > 0
-            ? products.map((product) => (
-              <ProductCard key={product.id} product={product} />
-            ))
+            ? products.map((product, index) => showAll || index < 4 ? (
+                <ProductCard key={product.id} product={product} />
+              ) : (
+                <a key={product.id} href={`/product/${product.slug}`} className="block w-full max-w-[280px] mx-auto">
+                  <span aria-hidden="true" className="block aspect-[500/650] bg-muted" />
+                  <span className="block min-h-28 py-3 text-sm">{product.name}</span>
+                </a>
+              ))
             : (
               <div className="col-span-full text-center py-12 text-muted-foreground">
                 <p className="text-lg">No products available yet.</p>

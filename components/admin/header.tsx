@@ -11,7 +11,7 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { apiPost, clearAdminToken } from "@/lib/api"
+import { apiPost, clearAdminSessionMarker } from "@/lib/api"
 import { toast } from "sonner"
 
 interface AdminHeaderProps {
@@ -19,16 +19,14 @@ interface AdminHeaderProps {
 }
 
 export function AdminHeader({ onMenuClick }: AdminHeaderProps) {
-    // Backend logout first (revokes JWT + clears HttpOnly cookie), then local.
+    // Backend logout first (revokes session + clears HttpOnly cookie), then local.
     const handleLogout = async () => {
         try {
-            try { await apiPost("/api/user/logout", {}) } catch {}
-            try { sessionStorage.removeItem("handloomer_admin_session_verified") } catch {}
-            localStorage.removeItem("auth_user")
-            clearAdminToken()
-        } finally {
-            toast.info("Signed out")
+            await apiPost("/api/admin-auth/logout", {})
+            clearAdminSessionMarker()
             window.location.href = "/admin"
+        } catch {
+            toast.error("Could not sign out. Please retry.")
         }
     }
 

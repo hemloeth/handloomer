@@ -10,13 +10,24 @@
  * - Consistent error handling
  */
 
-// Dev fallback: the backend runs plain HTTP on :5000, so always use http:// (never
-// window.location.protocol, which can be https:// on tunneled/preview dev servers).
-const DEV_API_PORT = process.env.NEXT_PUBLIC_API_PORT || '5000';
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || (process.env.NODE_ENV === 'production' ? 'https://sareeghar.com' : (typeof window !== 'undefined' ? `http://${window.location.hostname}:${DEV_API_PORT}` : 'http://127.0.0.1:5000'));
-
-// Canonical store identity for Handloomer frontend
+// Keep the deployment's storefront fixed. Never infer identity from a page or customer.
 export const STORE_ID = 'handloomer';
+const configuredBase = process.env.NEXT_PUBLIC_API_BASE_URL || process.env.NEXT_PUBLIC_API_URL;
+const API_BASE_URL = (configuredBase || (process.env.NODE_ENV === 'production'
+    ? '' : 'http://127.0.0.1:' + (process.env.NEXT_PUBLIC_API_PORT || '5000'))).replace(/\/+$/, '');
+if (!API_BASE_URL) throw new Error('Handloomer API base URL is required');
+
+export async function storefrontFetch(url: string, options: RequestInit = {}) {
+    const headers = Object.fromEntries(new Headers(options.headers).entries());
+    delete headers['x-store-id'];
+    const response = await fetch(url, {
+        ...options,
+        headers: { ...headers, 'X-Store-Id': STORE_ID },
+    });
+    const actual = response.headers?.get?.('X-Store-Id');
+    if (actual && actual !== STORE_ID) throw new Error('Unexpected storefront response');
+    return response;
+}
 
 const DEFAULT_TIMEOUT = 30000; // 30 seconds
 const MAX_RETRIES = 3;
@@ -35,11 +46,8 @@ export class ApiError extends Error {
     }
 }
 
-// Admin session token stored after OTP verification. The backend adminProtect
-// middleware accepts it as `Authorization: Bearer <token>` in addition to the
-// HttpOnly cookie, so admin APIs keep working even if the cross-origin cookie
-// is blocked or dropped by the browser.
-export const ADMIN_TOKEN_KEY = 'auth_admin_token';
+// Only a public session ID for stale-response guards. Authentication uses an HttpOnly cookie.
+export const ADMIN_SESSION_MARKER_KEY = 'admin_session_marker';
 
 export type AdminSessionListener = (token: string | null) => void;
 
@@ -61,22 +69,22 @@ function ensureStorageListener(): void {
     win.__admin_storage_listener_initialized = true;
 
     try {
-        win.__last_known_admin_token = window.localStorage.getItem(ADMIN_TOKEN_KEY);
+        win.__last_known_admin_marker = window.localStorage.getItem(ADMIN_SESSION_MARKER_KEY);
     } catch {
-        win.__last_known_admin_token = null;
+        win.__last_known_admin_marker = null;
     }
 
     window.addEventListener('storage', (event: StorageEvent) => {
         // If event.key is null, storage.clear() occurred
-        if (event.key === ADMIN_TOKEN_KEY || event.key === null) {
+        if (event.key === ADMIN_SESSION_MARKER_KEY || event.key === null) {
             let currentToken: string | null = null;
             try {
-                currentToken = window.localStorage.getItem(ADMIN_TOKEN_KEY);
+                currentToken = window.localStorage.getItem(ADMIN_SESSION_MARKER_KEY);
             } catch {
                 currentToken = null;
             }
-            if (currentToken !== win.__last_known_admin_token) {
-                win.__last_known_admin_token = currentToken;
+            if (currentToken !== win.__last_known_admin_marker) {
+                win.__last_known_admin_marker = currentToken;
                 notifyAdminSessionChange(currentToken);
             }
         }
@@ -95,52 +103,43 @@ function notifyAdminSessionChange(newToken: string | null): void {
 }
 
 
-export function getUserToken(): string | null {
+export function getAdminSessionMarker(): string | null {
     if (typeof window === 'undefined') return null;
     try {
-        return window.localStorage.getItem('user_token');
+        return window.localStorage.getItem(ADMIN_SESSION_MARKER_KEY);
     } catch {
         return null;
     }
 }
 
-export function getAdminToken(): string | null {
-    if (typeof window === 'undefined') return null;
-    try {
-        return window.localStorage.getItem(ADMIN_TOKEN_KEY);
-    } catch {
-        return null;
-    }
-}
-
-export function setAdminToken(token: string): void {
+export function setAdminSessionMarker(token: string): void {
     if (typeof window === 'undefined') return;
     const win = window as any;
     let prev: string | null = null;
     try {
-        prev = window.localStorage.getItem(ADMIN_TOKEN_KEY);
-        window.localStorage.setItem(ADMIN_TOKEN_KEY, token);
+        prev = window.localStorage.getItem(ADMIN_SESSION_MARKER_KEY);
+        window.localStorage.setItem(ADMIN_SESSION_MARKER_KEY, token);
     } catch (e) {
-        console.error('Failed to set admin token in localStorage', e);
+        console.error('Failed to set admin marker in localStorage', e);
     }
     if (prev !== token) {
-        win.__last_known_admin_token = token;
+        win.__last_known_admin_marker = token;
         notifyAdminSessionChange(token);
     }
 }
 
-export function clearAdminToken(): void {
+export function clearAdminSessionMarker(): void {
     if (typeof window === 'undefined') return;
     const win = window as any;
     let prev: string | null = null;
     try {
-        prev = window.localStorage.getItem(ADMIN_TOKEN_KEY);
-        window.localStorage.removeItem(ADMIN_TOKEN_KEY);
+        prev = window.localStorage.getItem(ADMIN_SESSION_MARKER_KEY);
+        window.localStorage.removeItem(ADMIN_SESSION_MARKER_KEY);
     } catch (e) {
         console.error('Failed to remove admin token from localStorage', e);
     }
     if (prev !== null) {
-        win.__last_known_admin_token = null;
+        win.__last_known_admin_marker = null;
         notifyAdminSessionChange(null);
     }
 }
@@ -185,6 +184,7 @@ function buildHeaders(customHeaders?: Record<string, string>, isFormData = false
 
 // Customer endpoints that must NEVER inherit the admin token
 const CUSTOMER_EXCLUSION_PATTERNS = [
+    /^\/api\/coupon\/apply(?:\?|$)/,
     /^\/api\/order\/(create|my-orders|[a-f0-9]{24}\/cancel)/,
     /^\/api\/cart(\/.*)?$/,
     /^\/api\/user(\/.*)?$/,
@@ -199,12 +199,12 @@ export function isAdminEndpoint(endpoint: string, method = 'GET'): boolean {
     if (CUSTOMER_EXCLUSION_PATTERNS.some((p) => p.test(pathname))) {
         return false;
     }
-    if (/^\/api\/(admin(-auth)?|order\/admin)\//.test(pathname)) {
+    if (/^\/api\/(admin(-auth)?|(order|review|contact|product)\/admin)(?:\/|$)/.test(pathname)) {
         return true;
     }
     // Admin mutations on product, category, banner, hero, coupon collections
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method.toUpperCase())) {
-        if (/^\/api\/(product|coupon|category|category-banner|celebrity-collection|festive-banner|festive-sale|hero|marketing-collections)(\/.*)?$/.test(pathname)) {
+        if (/^\/api\/(blog|product|coupon|category|category-banner|celebrity-collection|festive-banner|festive-sale|hero|marketing-collections)(\/.*)?$/.test(pathname)) {
             return true;
         }
     }
@@ -215,9 +215,7 @@ export function isAdminEndpoint(endpoint: string, method = 'GET'): boolean {
     return false;
 }
 
-// Attach the admin Bearer token to admin-protected API calls only. Scoping by
-// endpoint and method prevents the admin token from leaking into regular storefront/user
-// requests, which authenticate via their own cookie session.
+// Never forward customer authorization to the admin proxy.
 export function withAdminAuth(
     endpoint: string,
     headers: Record<string, string>,
@@ -229,8 +227,7 @@ export function withAdminAuth(
     }
 
     if (forceAdmin || isAdminEndpoint(endpoint, method)) {
-        const token = getAdminToken();
-        if (token) return { ...headers, Authorization: `Bearer ${token}` };
+        return Object.fromEntries(Object.entries(headers).filter(([key]) => key.toLowerCase() !== 'authorization'));
     }
     return headers;
 }
@@ -241,7 +238,7 @@ async function fetchWithTimeout(url: string, options: RequestInit, timeout: numb
     const timeoutId = setTimeout(() => controller.abort(), timeout);
 
     try {
-        const response = await fetch(url, {
+        const response = await storefrontFetch(url, {
             ...options,
             credentials: 'include',
             signal: controller.signal,
@@ -300,60 +297,50 @@ async function request<T = any>(
     options: RequestInit = {},
     config: { timeout?: number; retries?: number; retryOnMethods?: string[] } = {}
 ): Promise<T> {
-    const url = `${API_BASE_URL}${endpoint}`;
+    const adminRequest = isAdminEndpoint(endpoint, options.method || 'GET') ||
+        ((config as any)?.isAdmin && !CUSTOMER_EXCLUSION_PATTERNS.some(p => p.test(endpoint)));
+    const marker = adminRequest ? getAdminSessionMarker() : null;
+    const scope = dedupeAuthScope;
+    const customerRequest = !adminRequest && /^\/api\/(user|cart|wishlist|order|payment|review|coupon)(?:\/|\?|$)/.test(endpoint);
+    const base = typeof window === 'undefined' ? API_BASE_URL :
+        adminRequest ? '/admin-session' : customerRequest ? '/customer-session' : API_BASE_URL;
+    // Read public cards via the local Next server when the API rejects localhost origins.
+    const localCatalog = process.env.NODE_ENV === 'development' && typeof window !== 'undefined' &&
+        !adminRequest && (options.method ?? 'GET').toUpperCase() === 'GET' &&
+        endpoint.split('?')[0] === '/api/product/allproducts';
+    const url = localCatalog ? endpoint.replace('/api/product/allproducts', '/local-catalog') : base + endpoint;
     const timeout = config.timeout || DEFAULT_TIMEOUT;
     const maxRetries = config.retries ?? (options.method === 'GET' || !options.method ? MAX_RETRIES : 0);
 
-    // Ensure admin endpoints always carry the Bearer token (options.headers may
-    // be a plain Record or a Headers instance from a caller).
-    const adminHeaders = withAdminAuth(
-        endpoint,
-        options.headers && !(options.headers instanceof Headers)
-            ? { ...(options.headers as Record<string, string>) }
-            : {},
-        options.method || 'GET',
-        (config as any)?.isAdmin
-    );
-    if (adminHeaders.Authorization) {
-        options = { ...options, headers: { ...(options.headers as any), ...adminHeaders } };
-    } else {
-        const userToken = getUserToken();
-        if (userToken) {
-            options = {
-                ...options,
-                headers: {
-                    ...(options.headers as any),
-                    Authorization: `Bearer ${userToken}`,
-                },
-            };
-        }
-    }
-
-    // Lock canonical store ID on all outgoing requests
-    if (options.headers) {
-        if (options.headers instanceof Headers) {
-            options.headers.set('X-Store-Id', STORE_ID);
-        } else {
-            (options.headers as Record<string, string>)['X-Store-Id'] = STORE_ID;
-        }
-    } else {
-        options.headers = { 'X-Store-Id': STORE_ID };
+    if (adminRequest) {
+        const headers = options.headers instanceof Headers
+            ? Object.fromEntries(options.headers.entries()) : { ...options.headers as Record<string, string> };
+        options = { ...options, cache: 'no-store', headers: withAdminAuth(endpoint, headers, options.method, true) };
+    } else if (customerRequest) {
+        const headers = new Headers(options.headers);
+        headers.delete('Authorization');
+        headers.delete('X-Customer-Id');
+        if (scope !== 'anon') headers.set('X-Customer-Id', scope);
+        else if (/^\/api\/order(?:\/|$)/.test(endpoint)) headers.set('X-Customer-Id', 'guest');
+        options = { ...options, cache: 'no-store', headers };
     }
 
     let lastError: Error | null = null;
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
         try {
+            if (customerRequest && scope !== dedupeAuthScope) throw new ApiError('Account changed', 409);
             const response = await fetchWithTimeout(url, options, timeout);
 
             // Parse response
             const { data } = await parseResponse(response);
 
+            if (customerRequest && scope !== dedupeAuthScope) throw new ApiError('Account changed', 409);
             if (!response.ok) {
                 if (response.status === 401) {
-                    if (isAdminEndpoint(endpoint, options.method || 'GET') || (config as any)?.isAdmin) {
-                        clearAdminToken();
-                    } else if (typeof window !== 'undefined') {
+                    if (adminRequest) {
+                        if (marker === getAdminSessionMarker()) clearAdminSessionMarker();
+                    } else if (customerRequest && scope !== 'anon' && typeof window !== 'undefined') {
                         window.dispatchEvent(new CustomEvent('auth:session_expired'));
                     }
                 }
@@ -406,6 +393,7 @@ const inflightGets = new Map<string, Promise<any>>();
 // can never satisfy a different account's request. It is a NON-secret label
 // (e.g. the user id or "anon") — never a token.
 let dedupeAuthScope = 'anon';
+export const isCurrentCustomer = (id?: string) => dedupeAuthScope === (id || 'anon');
 
 /** Set the identity scope used to isolate in-flight GET de-duplication. */
 export function setApiDedupeScope(scope: string): void {
@@ -427,7 +415,7 @@ export function buildDedupeKey(
     endpoint: string,
     config?: { timeout?: number; headers?: Record<string, string>; cache?: RequestCache }
 ): string | null {
-    // Admin endpoints are Bearer-authenticated per session; never share their
+    // Admin endpoints are cookie-authenticated per session; never share their
     // in-flight results with a request that may carry a different (or no) token.
     if (isAdminEndpoint(endpoint, 'GET')) return null;
     const headers = config?.headers;

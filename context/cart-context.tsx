@@ -12,6 +12,27 @@ export interface CartItem {
   quantity: number
 }
 
+// Keep the existing { product, quantity } format so old carts and login
+// merges still work. Checkout and the cart only need a small snapshot.
+function saveGuestCart(key: string, lines: (CartItem | null)[]) {
+  const snapshot = lines.flatMap(line => {
+    if (!line?.product) return []
+    const { id, sku, name, slug, category, categorySlug, price, originalPrice,
+      image, videos, fabric, color, isOnSale, isFeatured, isNew, stock } = line.product
+    const product: Product = {
+      id, sku, name, slug, category, categorySlug, price, originalPrice,
+      image, videos: videos?.slice(0, 1), fabric, color, isOnSale, isFeatured, isNew, stock,
+      images: [], description: "", details: [],
+    }
+    return [{ quantity: line.quantity, product }]
+  })
+  try {
+    localStorage.setItem(key, JSON.stringify(snapshot))
+  } catch {
+    // Private browsing and quota limits must not interrupt cart or checkout.
+  }
+}
+
 interface CartContextType {
   items: CartItem[]
   addToCart: (product: Product, quantity?: number) => void
@@ -29,6 +50,15 @@ interface CartContextType {
   toastProduct: Product | null
   showToast: boolean
   isSyncing: boolean
+}
+
+// A card that only adds a product should not subscribe to drawer and sync state.
+const AddToCartContext = createContext<CartContextType["addToCart"] | null>(null)
+
+export function useAddToCart() {
+  const add = useContext(AddToCartContext)
+  if (!add) throw new Error("useAddToCart must be used within a CartProvider")
+  return add
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined)
@@ -78,7 +108,6 @@ function mapServerCartItem(serverItem: any): CartItem | null {
   }
 }
 
-const LEGACY_CART_KEY = "cart"
 
 // Server-side line payload of a successful mutation — reconcile, don't trust
 // the optimistic guess.
@@ -99,7 +128,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   // Persisted carts are SCOPED by account: one shared "cart" key let a logout
   // or account switch leave shopper A's items on shopper B's screen.
-  const storageKey = isAuthenticated && user?._id ? `cart:u:${user._id}` : "cart:guest"
+  const storageKey = isAuthenticated && user?._id ? `cart:u:${user._id}` : "handloomer:guest:cart"
   const storageKeyRef = useRef(storageKey)
   storageKeyRef.current = storageKey
   const isAuthRef = useRef(isAuthenticated)
@@ -110,38 +139,20 @@ export function CartProvider({ children }: { children: ReactNode }) {
     isAuthRef.current = isAuthenticated
   }, [isAuthenticated])
 
-  // Load the scoped cart on mount (migrating any pre-scoping legacy cart,
-  // which by definition belonged to whoever last used this browser profile —
-  // it is adopted ONLY into its matching scope then removed).
+  // AuthProvider remounts the cart on identity change. Only guest data is persisted locally.
   useEffect(() => {
-    const savedCart = localStorage.getItem(storageKey)
-    if (savedCart) {
+    if (!isAuthenticated) {
       try {
-        setItems(JSON.parse(savedCart))
-      } catch {
-        setItems([])
-      }
-    } else {
-      const legacy = localStorage.getItem(LEGACY_CART_KEY)
-      if (legacy) {
-        localStorage.setItem(storageKey, legacy)
-        localStorage.removeItem(LEGACY_CART_KEY)
-        try {
-          setItems(JSON.parse(legacy))
-        } catch {
-          setItems([])
-        }
-      }
+        const saved = JSON.parse(localStorage.getItem(storageKey) || "[]")
+        if (Array.isArray(saved)) setItems(saved)
+      } catch {}
     }
     setIsHydrated(true)
-  }, [])
+  }, [storageKey, isAuthenticated])
 
-  // Persist items to the CURRENT scope whenever they change.
   useEffect(() => {
-    if (isHydrated) {
-      localStorage.setItem(storageKeyRef.current, JSON.stringify(items))
-    }
-  }, [items, isHydrated])
+    if (isHydrated && !isAuthenticated) saveGuestCart(storageKey, items)
+  }, [items, isHydrated, isAuthenticated, storageKey])
 
   // ---- Server sync queue --------------------------------------------------
   // Per-product operations are DEBOUNCED, MERGED and SERIALIZED so a burst of
@@ -205,18 +216,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         return false
       }
 
-      // If the server rejected due to expired/invalid session (401),
-      // transition gracefully to guest mode so the user's cart is preserved and usable!
-      if (err?.status === 401) {
-        if (typeof window !== "undefined") {
-          window.localStorage.removeItem("auth_user")
-        }
-        isAuthRef.current = false
-        if (typeof window !== "undefined") {
-          window.localStorage.setItem("cart:guest", JSON.stringify(itemsRef.current))
-        }
-        return true
-      }
+      if (err?.status === 401) return false
 
       // If the server rejected because the product was deleted (404) or invalid quantity (400)
       if (err?.status === 400 || err?.status === 404) {
@@ -352,7 +352,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   /**
    * Called when loginEvent increments (user just logged in)
    * Merges localStorage cart → server → fetches merged result. Reads the
-   * GUEST-scoped cart (or the pre-scoping legacy key) so a guest's pending
+   * GUEST-scoped cart so a guest's pending
    * items survive login — and only ever merges guest data, never another
    * user's scoped cart.
    */
@@ -360,7 +360,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setIsSyncing(true)
     try {
       const localCart =
-        localStorage.getItem("cart:guest") || localStorage.getItem(LEGACY_CART_KEY)
+        localStorage.getItem("handloomer:guest:cart")
       const localItems: CartItem[] = localCart ? JSON.parse(localCart) : []
 
       if (localItems.length > 0) {
@@ -370,8 +370,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         }))
 
         await apiPost('/api/cart/sync', { items: syncPayload })
-        localStorage.removeItem("cart:guest")
-        localStorage.removeItem(LEGACY_CART_KEY)
+        localStorage.removeItem("handloomer:guest:cart")
       }
 
       // Fetch the merged cart from server
@@ -383,22 +382,6 @@ export function CartProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  // Watch for login events — merge localStorage cart with server
-  useEffect(() => {
-    if (loginEvent > 0) {
-      mergeCartOnLogin()
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loginEvent])
-
-  // If user is already logged in on page load, fetch server cart
-  useEffect(() => {
-    if (isAuthenticated && isHydrated) {
-      fetchServerCart()
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isHydrated]) // Only on initial hydration
-
   // Account/scope change (logout, user switch) must RESET isolated queue state:
   useEffect(() => {
     accountGen.current += 1
@@ -406,6 +389,19 @@ export function CartProvider({ children }: { children: ReactNode }) {
     lastSyncedQty.current.clear()
     mutationRev.current = mutationQueue.current?.getRevision() ?? (mutationRev.current + 1)
   }, [storageKey])
+
+  const started = useRef(false)
+  useEffect(() => {
+    if (!isHydrated || !isAuthenticated || started.current) return
+    started.current = true
+    if (loginEvent) void mergeCartOnLogin()
+    else void fetchServerCart()
+  }, [isHydrated, isAuthenticated, loginEvent])
+
+  useEffect(() => () => {
+    isAuthRef.current = false
+    mutationQueue.current?.setScope("detached")
+  }, [])
 
   // Flush any debounced syncs when the tab hides
   useEffect(() => {
@@ -513,7 +509,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       return next
     })
     // Persist immediately — the purchase is committed server-side.
-    localStorage.setItem(storageKeyRef.current, JSON.stringify(
+    if (!isAuthRef.current) saveGuestCart(storageKeyRef.current,
       itemsRef.current
         .map(item => {
           const remaining = need.get(item.product.id)
@@ -522,8 +518,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
           const left = item.quantity - remaining
           return left > 0 ? { ...item, quantity: left } : null
         })
-        .filter(Boolean)
-    ))
+    )
     // Server-side quantities for bought lines are already settled authoritatively.
     for (const pid of need.keys()) lastSyncedQty.current.delete(pid)
   }, [])
@@ -552,7 +547,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         isSyncing,
       }}
     >
-      {children}
+      <AddToCartContext.Provider value={addToCart}>{children}</AddToCartContext.Provider>
     </CartContext.Provider>
   )
 }

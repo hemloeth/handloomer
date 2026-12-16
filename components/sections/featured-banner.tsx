@@ -4,7 +4,7 @@ import { useState, useEffect } from "react"
 import Image from "next/image"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
-import { apiGet } from "@/lib/api"
+import { getMarketingBanner } from "@/lib/shared-reads"
 import { resolveMediaUrl } from "@/lib/media"
 import { Star, Sparkles, ArrowRight } from "lucide-react"
 
@@ -29,24 +29,24 @@ export function FeaturedBanner() {
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const response = await apiGet("/api/marketing-collections/celebrity")
-        if (response.success && response.data) {
+        const celebrity = await getMarketingBanner("celebrity")
+        if (celebrity) {
           setData({
-            ...response.data,
-            badge: response.data.badge || "Celebrity Choice",
-            tagline: response.data.tagline || "ICONIC RED CARPET EDIT",
-            titleColorPart: response.data.titleColorPart || "Dress Like a",
-            titleItalicPart: response.data.titleItalicPart || "Star",
-            description: response.data.description || "Loved by style icons and draped on grand stages. Our celebrity-curated linen saree series balances cinematic drama with unmatched pure handloom comfort—turning every corridor into your red carpet.",
-            stat1Number: response.data.stats?.[0]?.number || "500+",
-            stat1Label: response.data.stats?.[0]?.label || "Iconic Styles",
-            stat2Number: response.data.stats?.[1]?.number || "50+",
-            stat2Label: response.data.stats?.[1]?.label || "Celebrities",
-            stat3Number: response.data.stats?.[2]?.number || "4.9★",
-            stat3Label: response.data.stats?.[2]?.label || "Connoisseur Rating",
-            buttonText: response.data.buttonText || "DISCOVER CELEBRITY LOOKS",
-            link: response.data.link || "/collections/celebrity",
-            image: response.data.image || "/images/celebrity-star-banner.jpg"
+            ...celebrity,
+            badge: celebrity.badge || "Celebrity Choice",
+            tagline: celebrity.tagline || "ICONIC RED CARPET EDIT",
+            titleColorPart: celebrity.titleColorPart || "Dress Like a",
+            titleItalicPart: celebrity.titleItalicPart || "Star",
+            description: celebrity.description || "Loved by style icons and draped on grand stages. Our celebrity-curated linen saree series balances cinematic drama with unmatched pure handloom comfort—turning every corridor into your red carpet.",
+            stat1Number: celebrity.stats?.[0]?.number || "500+",
+            stat1Label: celebrity.stats?.[0]?.label || "Iconic Styles",
+            stat2Number: celebrity.stats?.[1]?.number || "50+",
+            stat2Label: celebrity.stats?.[1]?.label || "Celebrities",
+            stat3Number: celebrity.stats?.[2]?.number || "4.9★",
+            stat3Label: celebrity.stats?.[2]?.label || "Connoisseur Rating",
+            buttonText: celebrity.buttonText || "DISCOVER CELEBRITY LOOKS",
+            link: celebrity.link || "/collections/celebrity",
+            image: celebrity.image || "/images/celebrity-star-banner.jpg"
           })
         }
       } catch (error: any) {
@@ -67,7 +67,7 @@ export function FeaturedBanner() {
                 src={resolveMediaUrl(data.image || "/images/celebrity-star-banner.jpg")}
                 alt={data.tagline || "Celebrity Look"}
                 fill
-                priority
+                loading="lazy"
                 className="object-cover object-center transition-transform duration-700 ease-out group-hover:scale-105"
                 sizes="(max-width: 1024px) 100vw, 42vw"
               />

@@ -60,6 +60,15 @@ export async function getMarketingCollections(): Promise<any[]> {
     })
 }
 
+// Prefer the same list as the header. Older stores may only have some keys.
+export async function getMarketingBanner(key: "celebrity" | "festive" | "big-sale") {
+    const banners = await getMarketingCollections()
+    const match = banners.find(item => item.key === key)
+    if (match) return match
+    const result = await apiGet(`/api/marketing-collections/${key}`)
+    return result.success ? result.data : null
+}
+
 export async function getAllCategories(): Promise<any[]> {
     return sharedRead("all-categories", async () => {
         const response = await apiGet("/api/category/allcategory")

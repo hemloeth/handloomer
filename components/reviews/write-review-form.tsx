@@ -1,5 +1,6 @@
 "use client"
 
+import { useAuth } from "@/context/auth-context"
 import { useState, useEffect } from "react"
 import { StarRating } from "@/components/common/star-rating"
 import { Button } from "@/components/ui/button"
@@ -30,17 +31,11 @@ export function WriteReviewForm({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submittedMessage, setSubmittedMessage] = useState<string | null>(null)
 
-  // Pre-fill user details if logged in
+  const { user } = useAuth()
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem("auth_user")
-      if (stored) {
-        const user = JSON.parse(stored)
-        if (user.name) setName(user.name)
-        if (user.email) setEmail(user.email)
-      }
-    } catch {}
-  }, [])
+    setName(user?.name || "")
+    setEmail(user?.email || "")
+  }, [user])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -63,7 +58,7 @@ export function WriteReviewForm({
     setIsSubmitting(true)
 
     try {
-      const { apiUpload } = await import("@/lib/api")
+      const { apiUpload, STORE_ID } = await import("@/lib/api")
       
       const formData = new FormData()
       formData.append('rating', String(rating))
@@ -78,8 +73,9 @@ export function WriteReviewForm({
         })
       }
       
-      await apiUpload(`/api/review/product/${productId}`, formData)
+      const result = await apiUpload(`/api/review/product/${productId}`, formData)
 
+      if (!result?.success || result.review?.storeId !== STORE_ID || result.review?.status !== "pending") throw Error("Unable to confirm review submission.")
       const successMsg = "Thank you! Your review has been submitted and will appear on the product page once approved by our moderation team."
       setSubmittedMessage(successMsg)
       toast.success("Review submitted for approval!")

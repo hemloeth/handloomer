@@ -9,7 +9,7 @@ import Link from "next/link"
 import Image from "next/image"
 import { useParams } from "next/navigation"
 import { resolveMediaUrl } from "@/lib/media"
-import { API_BASE_URL } from "@/lib/api"
+import { API_BASE_URL, storefrontFetch } from "@/lib/api"
 import { sanitizeBlogHtml } from "@/lib/sanitize-html"
 
 export default function BlogPostPage() {
@@ -27,7 +27,7 @@ export default function BlogPostPage() {
         const id = params.slug
 
         // Fetch all blogs since the /:id endpoint might not be deployed yet
-        const response = await fetch(`${apiUrl}/api/blog/allblogs`)
+        const response = await storefrontFetch(`${apiUrl}/api/blog/allblogs`)
         const data = await response.json()
 
         if (data.success && data.blogs) {

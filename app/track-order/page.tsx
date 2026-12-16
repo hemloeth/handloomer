@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, Suspense } from 'react';
+import { useState, useEffect, Suspense, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Header } from "@/components/layout/header";
 import { Footer } from "@/components/layout/footer";
@@ -41,8 +41,18 @@ function TrackOrderContent() {
   const [error, setError] = useState('');
   const [copiedAwb, setCopiedAwb] = useState(false);
 
+  const requestId = useRef(0);
+  function clearTracking() {
+    requestId.current++;
+    setTrackingResult(null);
+    setError("");
+    setLoading(false);
+  }
+
   // Auto-fill from query parameters if present (e.g. ?awb=... or ?orderId=...)
   useEffect(() => {
+    clearTracking();
+    setBillingEmail('');
     const awbParam = searchParams.get('awb') || searchParams.get('tracking');
     const orderParam = searchParams.get('orderId') || searchParams.get('id');
 
@@ -53,34 +63,34 @@ function TrackOrderContent() {
     } else if (orderParam) {
       setTrackMode('order');
       setOrderId(orderParam);
-      // Backend requires the billing email with an Order ID now — only auto-run
-      // when both were provided in the URL (e.g. ?orderId=...&email=...).
-      const emailParam = searchParams.get('email');
-      if (emailParam) {
-        setBillingEmail(emailParam);
-        executeTracking({ orderId: orderParam, email: emailParam });
-      }
     }
   }, [searchParams]);
 
   const executeTracking = async (payload: { awb?: string; orderId?: string; email?: string }) => {
+    const seq = ++requestId.current;
     setLoading(true);
     setError('');
     setTrackingResult(null);
 
     try {
-      const { apiPost } = await import("@/lib/api");
+      const { apiPost, STORE_ID } = await import("@/lib/api");
       const data = await apiPost('/api/order/track-public', payload);
 
+      if (seq !== requestId.current) return;
+      if (data.storeId !== STORE_ID ||
+          (payload.awb ? data.awb !== payload.awb : data.order?.orderId !== payload.orderId?.toUpperCase())) {
+        throw new Error("Tracking details do not match this shipment.");
+      }
       if (data.success) {
         setTrackingResult(data);
       } else {
         setError(data.message || 'No tracking information found for this query.');
       }
     } catch (err: any) {
+      if (seq !== requestId.current) return;
       setError(err.message || 'Unable to fetch tracking details. Please verify your details and try again.');
     } finally {
-      setLoading(false);
+      if (seq === requestId.current) setLoading(false);
     }
   };
 
@@ -99,7 +109,7 @@ function TrackOrderContent() {
         return;
       }
       if (!billingEmail.trim()) {
-        setError('Please enter the billing email used on this order.');
+        setError('Please enter the email that received the confirmation.');
         return;
       }
       executeTracking({ 
@@ -142,10 +152,10 @@ function TrackOrderContent() {
   const courierName = 
     srData?.courier_name || 
     trackingResult?.order?.shiprocket?.courierName || 
-    'Express Courier';
+    'Pending assignment';
 
   const awbCode = 
-    srData?.track_url?.split('/')?.pop() || 
+    srData?.awb ||
     srData?.awb_code || 
     trackingResult?.awb || 
     trackingResult?.order?.shiprocket?.awbCode || 
@@ -216,7 +226,7 @@ function TrackOrderContent() {
           <div className="flex p-1 bg-stone-100 dark:bg-stone-900 rounded-xl mb-6 max-w-2xl mx-auto w-full">
             <button
               type="button"
-              onClick={() => { setTrackMode('awb'); setError(''); }}
+              onClick={() => { setTrackMode('awb'); clearTracking(); }}
               className={`flex-1 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all ${
                 trackMode === 'awb'
                   ? 'bg-white dark:bg-stone-800 text-foreground shadow-sm font-semibold'
@@ -227,7 +237,7 @@ function TrackOrderContent() {
             </button>
             <button
               type="button"
-              onClick={() => { setTrackMode('order'); setError(''); }}
+              onClick={() => { setTrackMode('order'); clearTracking(); }}
               className={`flex-1 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all ${
                 trackMode === 'order'
                   ? 'bg-white dark:bg-stone-800 text-foreground shadow-sm font-semibold'
@@ -248,7 +258,7 @@ function TrackOrderContent() {
                   <input
                     type="text"
                     value={awbInput}
-                    onChange={(e) => setAwbInput(e.target.value)}
+                    onChange={(e) => { clearTracking(); setAwbInput(e.target.value); }}
                     placeholder="e.g. 143243242342 or DELHIVERY-12345"
                     className="w-full px-4 py-3.5 bg-background border border-border rounded-xl text-sm font-medium placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:border-stone-500 transition-all shadow-inner"
                     required
@@ -265,21 +275,21 @@ function TrackOrderContent() {
                   <input
                     type="text"
                     value={orderId}
-                    onChange={(e) => setOrderId(e.target.value)}
-                    placeholder="e.g. LS-20260311-ABCD"
+                    onChange={(e) => { clearTracking(); setOrderId(e.target.value); }}
+                    placeholder="e.g. HL-20260311-ABCD"
                     className="w-full px-4 py-3.5 bg-background border border-border rounded-xl text-sm font-medium placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:border-stone-500 transition-all shadow-inner"
                     required
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">
-                    Billing Email *
+                    Order email *
                   </label>
                   <input
                     type="email"
                     value={billingEmail}
-                    onChange={(e) => setBillingEmail(e.target.value)}
-                    placeholder="Email used on this order"
+                    onChange={(e) => { clearTracking(); setBillingEmail(e.target.value); }}
+                    placeholder="Email that received the confirmation"
                     className="w-full px-4 py-3.5 bg-background border border-border rounded-xl text-sm font-medium placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:border-stone-500 transition-all shadow-inner"
                     required
                   />
@@ -372,7 +382,7 @@ function TrackOrderContent() {
                     </div>
                   )}
 
-                  {awbCode && (
+                  {trackingResult.trackType === "order" && awbCode && (
                     <a
                       href={`https://shiprocket.co/tracking/${awbCode}`}
                       target="_blank"
@@ -386,6 +396,7 @@ function TrackOrderContent() {
                 </div>
               </div>
 
+              {trackingResult.trackingError && <p role="status" className="pt-3 text-sm text-muted-foreground">{trackingResult.trackingError}</p>}
               {/* Visual Shipment Progress Stepper */}
               <div className="pt-8 pb-4">
                 <div className="relative">

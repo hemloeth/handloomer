@@ -38,7 +38,7 @@ export default function PrivacyPolicyPage() {
           </div>
           <div className="bg-muted/30 rounded-2xl p-8">
             <p className="font-sans text-muted-foreground leading-relaxed">
-              Our website address is: <a href="https://linensaree.com" className="text-primary hover:underline">https://linensaree.com</a>
+              Our website address is: <a href="https://handloomer.com" className="text-primary hover:underline">https://handloomer.com</a>
             </p>
           </div>
         </section>
@@ -195,7 +195,7 @@ export default function PrivacyPolicyPage() {
                 Contact Us
               </a>
               <a 
-                href="mailto:linensaree001@gmail.com" 
+                href="mailto:support@handloomer.com"
                 className="inline-flex items-center justify-center px-6 py-3 border border-primary text-primary rounded-lg hover:bg-primary/5 transition-colors font-medium"
               >
                 Email Us

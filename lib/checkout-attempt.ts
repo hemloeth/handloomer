@@ -58,7 +58,7 @@ function generateRecoverySecret(): string {
     return `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`.slice(0, 48)
 }
 
-const STORAGE_PREFIX = "checkout-attempt:"
+const STORAGE_PREFIX = "handloomer:checkout-attempt:"
 const ATTEMPT_TTL_MS = 6 * 60 * 60 * 1000 // 6h — longer than any reservation window
 
 // Synchronous djb2-ish hash — the SERVER holds the authoritative sha256 of the
@@ -96,7 +96,7 @@ export function loadAttempt(scope: string): CheckoutAttempt | null {
         const raw = sessionStorage.getItem(storageKey(scope))
         if (!raw) return null
         const parsed = JSON.parse(raw) as CheckoutAttempt
-        if (!parsed?.key || !parsed?.updatedAt || Date.now() - parsed.updatedAt > ATTEMPT_TTL_MS) {
+        if (!parsed?.key || !parsed?.updatedAt || (!parsed.orderId && parsed.phase !== "placing" && Date.now() - parsed.updatedAt > ATTEMPT_TTL_MS)) {
             sessionStorage.removeItem(storageKey(scope))
             return null
         }
@@ -137,21 +137,12 @@ export function clearAttempt(scope: string): void {
 /**
  * Get-or-create the attempt for this exact payload. Same scope + same
  * fingerprint reuses the SAME key (idempotent retry); any payload change
- * starts a fresh attempt. Also sweeps attempts left by a DIFFERENT scope so
- * an account switch in one tab cannot expose another account's token.
+ * starts a fresh attempt. Other accounts keep their own pending recovery keys.
  */
 export function resolveAttempt(
     scope: string,
     fingerprint: string
 ): { attempt: CheckoutAttempt; fresh: boolean } {
-    if (typeof window !== "undefined") {
-        for (let i = sessionStorage.length - 1; i >= 0; i--) {
-            const k = sessionStorage.key(i)
-            if (k && k.startsWith(STORAGE_PREFIX) && k !== storageKey(scope)) {
-                sessionStorage.removeItem(k)
-            }
-        }
-    }
     const existing = loadAttempt(scope)
     if (existing && existing.fingerprint === fingerprint) {
         // Backfill a secret for any pre-existing attempt missing one, then reuse

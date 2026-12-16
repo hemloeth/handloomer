@@ -54,9 +54,11 @@ describe("Header / Hero deterministic offset", () => {
     assert.doesNotMatch(heroSrc, /getElementById\(['"]main-header['"]\)/);
   });
   test("Hero consumes var(--header-offset) with no oversized fallback (first paint already correct)", () => {
-    assert.match(heroSrc, /marginTop:\s*"var\(--header-offset\)"/);
-    assert.match(heroSrc, /calc\(100vh - var\(--header-offset\)\)/);
-    assert.doesNotMatch(heroSrc, /var\(--header-offset,\s*140px\)/);
+    const heroCss = fs.readFileSync(path.resolve("components/sections/auto-scroll-hero.module.css"), "utf8");
+    assert.match(heroSrc, /className=\{styles\.hero\}/);
+    assert.match(heroCss, /margin-top:\s*var\(--header-offset\)/);
+    assert.match(heroCss, /calc\(100svh - var\(--header-offset\)\)/);
+    assert.doesNotMatch(heroSrc + heroCss, /var\(--header-offset,\s*140px\)/);
   });
   test("No page keeps a mismatched fallback", () => {
     const bad = /var\(--header-offset,\s*(80|100|120|140)px\)/;

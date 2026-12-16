@@ -356,6 +356,7 @@ export default function AdminProductsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b pb-3">
         <div className="flex items-center gap-3">
           <h2 className="text-xl sm:text-2xl font-bold tracking-tight font-serif text-primary">Products</h2>
+          <span className="rounded-md bg-muted px-2 py-1 text-xs">Shared stock</span>
           <span className="text-xs text-muted-foreground font-medium hidden sm:inline">
             ({totalProducts > 0 ? totalProducts : pageProducts.length} in catalog)
           </span>

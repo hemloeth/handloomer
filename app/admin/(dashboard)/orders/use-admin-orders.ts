@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect, useRef } from "react"
-import { apiGet, apiPost, apiPut, getAdminToken, subscribeAdminSession } from "@/lib/api"
+import { apiGet, apiPost, apiPut, getAdminSessionMarker, subscribeAdminSession } from "@/lib/api"
 import { getAdminCache, setAdminCache } from "@/lib/admin-page-cache"
 import { toast } from "sonner"
 
@@ -33,7 +33,7 @@ export interface AdminOrder {
   items: { name: string; quantity: number; sku?: string; price: number; image?: string }[]
   shiprocket?: { courierName?: string; awbCode?: string; trackingUrl?: string }
   payment?: { method: string; status: string; razorpayPaymentId?: string; refundedAmount?: number }
-  cancellation?: { status?: string; courierOutcome?: string; reason?: string; requestedAt?: string; resolvedAt?: string }
+  cancellation?: { manualReview?: boolean; status?: string; courierOutcome?: string; reason?: string; requestedAt?: string; resolvedAt?: string }
   refund?: { status?: string; amountPaise?: number; razorpayRefundId?: string; initiatedAt?: string; verifiedAt?: string; finalized?: boolean }
   fulfillmentHold?: { active?: boolean; reason?: string }
   codAccounting?: {
@@ -60,6 +60,7 @@ export interface AdminOrder {
 }
 
 export interface UseAdminOrdersOptions {
+  storeId?: string
   initialSearch?: string
   initialStatus?: string
   debounceMs?: number
@@ -68,6 +69,7 @@ export interface UseAdminOrdersOptions {
 
 export function useAdminOrders(options: UseAdminOrdersOptions = {}) {
   const {
+    storeId,
     initialSearch = "",
     initialStatus = "",
     debounceMs = 300,
@@ -75,7 +77,7 @@ export function useAdminOrders(options: UseAdminOrdersOptions = {}) {
   } = options
 
   type OrdersCache = { orders: AdminOrder[]; totalPages: number; totalCount: number; displayed: { status: string; search: string; page: number } }
-  const ORDERS_CACHE_KEY = "admin:orders:default"
+  const ORDERS_CACHE_KEY = `admin:orders:${getAdminSessionMarker()}:${storeId || "default"}`
   const [cachedOrders] = useState(() => getAdminCache<OrdersCache>(ORDERS_CACHE_KEY))
   const [orders, setOrders] = useState<AdminOrder[]>(cachedOrders?.orders ?? [])
   const [loading, setLoading] = useState(autoFetch && !cachedOrders)
@@ -93,7 +95,7 @@ export function useAdminOrders(options: UseAdminOrdersOptions = {}) {
   // Dedicated session & lifecycle generation ref to invalidate stale async callbacks
   const sessionGenRef = useRef(0)
   const isMountedRef = useRef(true)
-  const activeTokenRef = useRef<string | null>(getAdminToken())
+  const activeTokenRef = useRef<string | null>(getAdminSessionMarker())
 
   // Synchronized ref for current search/status filters so the stable session subscriber
   // always refetches using the latest committed filter values without re-subscribing.
@@ -110,7 +112,7 @@ export function useAdminOrders(options: UseAdminOrdersOptions = {}) {
 
   // Sensitive form values for action dialogs
   const [holdNotes, setHoldNotes] = useState("")
-  const [codAction, setCodAction] = useState<"confirm_remittance" | "record_discrepancy">("confirm_remittance")
+  const [codAction, setCodAction] = useState<"confirm_remittance" | "confirm_collection" | "record_discrepancy">("confirm_remittance")
   const [codUtr, setCodUtr] = useState("")
   const [codAmount, setCodAmount] = useState("")
   const [codDiscrepancyReason, setCodDiscrepancyReason] = useState("")
@@ -134,7 +136,7 @@ export function useAdminOrders(options: UseAdminOrdersOptions = {}) {
     // Invalidate sessions and pending asynchronous callbacks
     sessionGenRef.current += 1
     requestSeqRef.current += 1
-    activeTokenRef.current = getAdminToken()
+    activeTokenRef.current = getAdminSessionMarker()
 
     // Explicitly reset loading indicators so no spinner or badge gets stuck
     setLoading(false)
@@ -190,12 +192,13 @@ export function useAdminOrders(options: UseAdminOrdersOptions = {}) {
     sequenceId?: number
   ) => {
     const mySession = sessionGenRef.current
-    const myToken = getAdminToken()
+    const myToken = getAdminSessionMarker()
     const mySeq = sequenceId !== undefined ? sequenceId : ++requestSeqRef.current
 
     try {
       setLoading(true)
       const params = new URLSearchParams()
+      if (storeId) params.set("storeId", storeId)
       if (status && status !== "all") params.append("status", status)
       if (search.trim()) params.append("search", search.trim())
       params.append("page", String(targetPage))
@@ -208,7 +211,7 @@ export function useAdminOrders(options: UseAdminOrdersOptions = {}) {
         !isMountedRef.current ||
         mySession !== sessionGenRef.current ||
         mySeq !== requestSeqRef.current ||
-        getAdminToken() !== myToken
+        getAdminSessionMarker() !== myToken
       ) {
         return
       }
@@ -218,6 +221,10 @@ export function useAdminOrders(options: UseAdminOrdersOptions = {}) {
         throw new Error(data?.message || "Failed to retrieve valid order listing from server.")
       }
 
+      if (storeId && (data.storeId !== storeId ||
+          data.orders.some((o: AdminOrder) => storeId !== "all" && o.storeId !== storeId))) {
+        throw new Error("Unexpected store in order results.")
+      }
       setOrders(data.orders)
       const displayed = { status: status || "", search: search.trim(), page: targetPage }
       setDisplayedQuery(displayed)
@@ -238,7 +245,7 @@ export function useAdminOrders(options: UseAdminOrdersOptions = {}) {
         !isMountedRef.current ||
         mySession !== sessionGenRef.current ||
         mySeq !== requestSeqRef.current ||
-        getAdminToken() !== myToken
+        getAdminSessionMarker() !== myToken
       ) {
         return
       }
@@ -260,7 +267,7 @@ export function useAdminOrders(options: UseAdminOrdersOptions = {}) {
         isMountedRef.current &&
         mySession === sessionGenRef.current &&
         mySeq === requestSeqRef.current &&
-        getAdminToken() === myToken
+        getAdminSessionMarker() === myToken
       ) {
         setLoading(false)
       }
@@ -329,7 +336,7 @@ export function useAdminOrders(options: UseAdminOrdersOptions = {}) {
     isMountedRef.current = true
 
     // Reconcile current session when subscribing so a change between render and subscription is not missed
-    const currentToken = getAdminToken()
+    const currentToken = getAdminSessionMarker()
     if (activeTokenRef.current !== currentToken) {
       handleSessionChangeRef.current(currentToken)
     }
@@ -354,7 +361,7 @@ export function useAdminOrders(options: UseAdminOrdersOptions = {}) {
     requestSeqRef.current += 1
     const currentSeq = requestSeqRef.current
     const currentSession = sessionGenRef.current
-    const currentToken = getAdminToken()
+    const currentToken = getAdminSessionMarker()
 
     // Filter/search changes reset pagination correctly
     setCurrentPage(1)
@@ -364,7 +371,7 @@ export function useAdminOrders(options: UseAdminOrdersOptions = {}) {
         isMountedRef.current &&
         currentSession === sessionGenRef.current &&
         currentSeq === requestSeqRef.current &&
-        getAdminToken() === currentToken
+        getAdminSessionMarker() === currentToken
       ) {
         fetchOrders(1, searchTerm, statusFilter, currentSeq)
       }
@@ -379,13 +386,13 @@ export function useAdminOrders(options: UseAdminOrdersOptions = {}) {
   const handleSkuSearch = async (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter" && skuQuery.trim()) {
       const mySession = sessionGenRef.current
-      const myToken = getAdminToken()
+      const myToken = getAdminSessionMarker()
       setIsSearchingSku(true)
       setSkuNoResult(false)
       try {
         const cleanQuery = skuQuery.replace(/^sku[:\s]+/i, "").trim()
         const res = await apiGet(`/api/product/by-sku/${encodeURIComponent(cleanQuery)}`)
-        if (!isMountedRef.current || mySession !== sessionGenRef.current || getAdminToken() !== myToken) {
+        if (!isMountedRef.current || mySession !== sessionGenRef.current || getAdminSessionMarker() !== myToken) {
           return
         }
         if (res.success && res.product) {
@@ -395,7 +402,7 @@ export function useAdminOrders(options: UseAdminOrdersOptions = {}) {
           setSkuNoResult(true)
         }
       } catch (err: any) {
-        if (!isMountedRef.current || mySession !== sessionGenRef.current || getAdminToken() !== myToken) {
+        if (!isMountedRef.current || mySession !== sessionGenRef.current || getAdminSessionMarker() !== myToken) {
           return
         }
         const status = err?.status || err?.response?.status
@@ -404,24 +411,25 @@ export function useAdminOrders(options: UseAdminOrdersOptions = {}) {
         }
         setSkuNoResult(true)
       } finally {
-        if (isMountedRef.current && mySession === sessionGenRef.current && getAdminToken() === myToken) {
+        if (isMountedRef.current && mySession === sessionGenRef.current && getAdminSessionMarker() === myToken) {
           setIsSearchingSku(false)
         }
       }
     }
   }
 
-  const handleResolveHoldSubmit = async (action: "clear_hold" | "cancel_order") => {
+  const handleResolveHoldSubmit = async (action: "clear_hold" | "cancel_order" | "retry_cancellation") => {
     if (!holdOrder) return
     const mySession = sessionGenRef.current
-    const myToken = getAdminToken()
+    const myToken = getAdminSessionMarker()
     setActionLoading(true)
     try {
       const res: any = await apiPost(`/api/order/admin/${holdOrder._id}/resolve-hold`, {
         action,
+        storeId: holdOrder.storeId,
         notes: holdNotes.trim(),
       })
-      if (!isMountedRef.current || mySession !== sessionGenRef.current || getAdminToken() !== myToken) {
+      if (!isMountedRef.current || mySession !== sessionGenRef.current || getAdminSessionMarker() !== myToken) {
         return
       }
       toast.success(res?.message || "Fulfillment hold resolved")
@@ -429,7 +437,7 @@ export function useAdminOrders(options: UseAdminOrdersOptions = {}) {
       setHoldNotes("")
       fetchOrders()
     } catch (err: any) {
-      if (!isMountedRef.current || mySession !== sessionGenRef.current || getAdminToken() !== myToken) {
+      if (!isMountedRef.current || mySession !== sessionGenRef.current || getAdminSessionMarker() !== myToken) {
         return
       }
       const status = err?.status || err?.response?.status
@@ -438,7 +446,7 @@ export function useAdminOrders(options: UseAdminOrdersOptions = {}) {
       }
       toast.error(err?.message || "Failed to resolve hold")
     } finally {
-      if (isMountedRef.current && mySession === sessionGenRef.current && getAdminToken() === myToken) {
+      if (isMountedRef.current && mySession === sessionGenRef.current && getAdminSessionMarker() === myToken) {
         setActionLoading(false)
       }
     }
@@ -447,16 +455,17 @@ export function useAdminOrders(options: UseAdminOrdersOptions = {}) {
   const handleCodReconcileSubmit = async () => {
     if (!codOrder) return
     const mySession = sessionGenRef.current
-    const myToken = getAdminToken()
+    const myToken = getAdminSessionMarker()
     setActionLoading(true)
     try {
       const res: any = await apiPost(`/api/order/admin/${codOrder._id}/cod-reconcile`, {
         action: codAction,
+        storeId: codOrder.storeId,
         amount: codAmount ? Number(codAmount) : undefined,
         utr: codUtr.trim(),
         discrepancyReason: codDiscrepancyReason.trim(),
       })
-      if (!isMountedRef.current || mySession !== sessionGenRef.current || getAdminToken() !== myToken) {
+      if (!isMountedRef.current || mySession !== sessionGenRef.current || getAdminSessionMarker() !== myToken) {
         return
       }
       toast.success(res?.message || "COD remittance reconciled")
@@ -466,7 +475,7 @@ export function useAdminOrders(options: UseAdminOrdersOptions = {}) {
       setCodDiscrepancyReason("")
       fetchOrders()
     } catch (err: any) {
-      if (!isMountedRef.current || mySession !== sessionGenRef.current || getAdminToken() !== myToken) {
+      if (!isMountedRef.current || mySession !== sessionGenRef.current || getAdminSessionMarker() !== myToken) {
         return
       }
       const status = err?.status || err?.response?.status
@@ -475,7 +484,7 @@ export function useAdminOrders(options: UseAdminOrdersOptions = {}) {
       }
       toast.error(err?.message || "Failed to reconcile COD remittance")
     } finally {
-      if (isMountedRef.current && mySession === sessionGenRef.current && getAdminToken() === myToken) {
+      if (isMountedRef.current && mySession === sessionGenRef.current && getAdminSessionMarker() === myToken) {
         setActionLoading(false)
       }
     }
@@ -484,15 +493,16 @@ export function useAdminOrders(options: UseAdminOrdersOptions = {}) {
   const handleConfirmReturnSubmit = async () => {
     if (!returnOrder) return
     const mySession = sessionGenRef.current
-    const myToken = getAdminToken()
+    const myToken = getAdminSessionMarker()
     setActionLoading(true)
     try {
       const res: any = await apiPost(`/api/order/admin/${returnOrder._id}/confirm-return`, {
-        restock: returnRestock,
+        storeId: returnOrder.storeId,
+        restock: returnCondition === "intact" && returnRestock,
         condition: returnCondition,
         notes: returnNotes.trim(),
       })
-      if (!isMountedRef.current || mySession !== sessionGenRef.current || getAdminToken() !== myToken) {
+      if (!isMountedRef.current || mySession !== sessionGenRef.current || getAdminSessionMarker() !== myToken) {
         return
       }
       toast.success(res?.message || "Physical return confirmed")
@@ -500,7 +510,7 @@ export function useAdminOrders(options: UseAdminOrdersOptions = {}) {
       setReturnNotes("")
       fetchOrders()
     } catch (err: any) {
-      if (!isMountedRef.current || mySession !== sessionGenRef.current || getAdminToken() !== myToken) {
+      if (!isMountedRef.current || mySession !== sessionGenRef.current || getAdminSessionMarker() !== myToken) {
         return
       }
       const status = err?.status || err?.response?.status
@@ -509,7 +519,7 @@ export function useAdminOrders(options: UseAdminOrdersOptions = {}) {
       }
       toast.error(err?.message || "Failed to confirm return")
     } finally {
-      if (isMountedRef.current && mySession === sessionGenRef.current && getAdminToken() === myToken) {
+      if (isMountedRef.current && mySession === sessionGenRef.current && getAdminSessionMarker() === myToken) {
         setActionLoading(false)
       }
     }
@@ -530,10 +540,10 @@ export function useAdminOrders(options: UseAdminOrdersOptions = {}) {
 
   const updateStatus = async (orderId: string, status: string) => {
     const mySession = sessionGenRef.current
-    const myToken = getAdminToken()
+    const myToken = getAdminSessionMarker()
     try {
-      const data: any = await apiPut(`/api/order/admin/${orderId}/status`, { status })
-      if (!isMountedRef.current || mySession !== sessionGenRef.current || getAdminToken() !== myToken) {
+      const data: any = await apiPut(`/api/order/admin/${orderId}/status`, { status, storeId: orders.find(o => o._id === orderId)?.storeId })
+      if (!isMountedRef.current || mySession !== sessionGenRef.current || getAdminSessionMarker() !== myToken) {
         return
       }
 
@@ -554,7 +564,7 @@ export function useAdminOrders(options: UseAdminOrdersOptions = {}) {
 
       fetchOrders()
     } catch (err: any) {
-      if (!isMountedRef.current || mySession !== sessionGenRef.current || getAdminToken() !== myToken) {
+      if (!isMountedRef.current || mySession !== sessionGenRef.current || getAdminSessionMarker() !== myToken) {
         return
       }
       console.error("Failed to update order status:", err)
@@ -568,16 +578,17 @@ export function useAdminOrders(options: UseAdminOrdersOptions = {}) {
 
   const triggerAdminRefund = async (orderId: string) => {
     const mySession = sessionGenRef.current
-    const myToken = getAdminToken()
+    const myToken = getAdminSessionMarker()
     try {
-      const res: any = await apiPost(`/api/order/admin/${orderId}/refund`, { reason: "Refund issued by admin" })
-      if (!isMountedRef.current || mySession !== sessionGenRef.current || getAdminToken() !== myToken) {
+      const res: any = await apiPost(`/api/order/admin/${orderId}/refund`, { storeId: orders.find(o => o._id === orderId)?.storeId, reason: "Refund issued by admin" })
+      if (!isMountedRef.current || mySession !== sessionGenRef.current || getAdminSessionMarker() !== myToken) {
         return
       }
-      toast.success(res?.message || "Refund initiated/reconciled successfully")
+      if (res?.refund?.status === "failed") toast.error("Refund failed. Review the payment before retrying.")
+      else toast.success(res?.message || "Refund verified")
       fetchOrders()
     } catch (err: any) {
-      if (!isMountedRef.current || mySession !== sessionGenRef.current || getAdminToken() !== myToken) {
+      if (!isMountedRef.current || mySession !== sessionGenRef.current || getAdminSessionMarker() !== myToken) {
         return
       }
       console.error("Failed to issue refund:", err)

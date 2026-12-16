@@ -137,7 +137,7 @@ export function mapProductFromDB(dbProduct: any): Product {
 export async function fetchProductsFromDB(limit: number = 100): Promise<Product[]> {
   try {
     const { apiServerGet } = await import("@/lib/api");
-    const data = await apiServerGet(`/api/product/allproducts?limit=${limit}`, { cache: 'no-store', revalidate: 0 });
+    const data = await apiServerGet(`/api/product/allproducts?view=cards&limit=${limit}`, { cache: 'no-store', revalidate: 0 });
 
     if (data.success && data.products) {
       return data.products.map(mapProductFromDB);
@@ -206,7 +206,7 @@ export async function fetchPaginatedProducts(queryParams: Record<string, any> = 
       .filter(([_, v]) => v !== undefined && v !== null && v !== "")
       .reduce((acc, [k, v]) => ({ ...acc, [k]: String(v) }), {});
       
-    const query = new URLSearchParams(cleanParams).toString();
+    const query = new URLSearchParams({ view: "cards", ...cleanParams }).toString();
     const url = `/api/product/allproducts${query ? `?${query}` : ''}`;
     
     const data = await apiServerGet(url, { cache: 'no-store', revalidate: 0 });
@@ -234,7 +234,7 @@ export async function fetchNewestProducts(limit: number = HOMEPAGE_PRODUCT_LIMIT
   try {
     const { apiServerGet } = await import("@/lib/api");
     const data = await apiServerGet(
-      `/api/product/allproducts?limit=${limit}&sortBy=newest&page=1`,
+      `/api/product/allproducts?view=cards&limit=${limit}&sortBy=newest&page=1`,
       { cache: 'no-store', revalidate: 0 }
     );
     if (data.success && data.products) {
@@ -259,7 +259,7 @@ export async function fetchPaginatedProductsClient(queryParams: Record<string, a
     const cleanParams = Object.entries(queryParams)
       .filter(([_, v]) => v !== undefined && v !== null && v !== "")
       .reduce((acc, [k, v]) => ({ ...acc, [k]: String(v) }), {});
-    const query = new URLSearchParams(cleanParams).toString();
+    const query = new URLSearchParams({ view: "cards", ...cleanParams }).toString();
     const url = `/api/product/allproducts${query ? `?${query}` : ''}`;
     const data = await apiGet(url, { cache: 'no-store' });
     if (data.success && data.products) {

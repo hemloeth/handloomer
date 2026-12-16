@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Loader2, Mail, ArrowRight, ArrowLeft } from "lucide-react"
 import Link from "next/link"
-import { apiPost, apiGet, setAdminToken, clearAdminToken } from "@/lib/api"
+import { apiPost, apiGet, setAdminSessionMarker } from "@/lib/api"
 import { toast } from "sonner"
 import { motion, AnimatePresence } from "framer-motion"
 
@@ -28,27 +28,17 @@ export default function AdminAuthPage() {
     // Input Refs for multi-box OTP entry
     const otpRefs = useRef<(HTMLInputElement | null)[]>([])
 
-    // Load any existing session on mount
     useEffect(() => {
-        const verifySessionOnMount = async () => {
-            const userStr = localStorage.getItem("auth_user")
-            if (userStr) {
-                try {
-                    const user = JSON.parse(userStr)
-                    if (user.role === "admin") {
-                        // Check if backend session is active
-                        const res = await apiGet<{ success: boolean }>("/api/admin-auth/verify-token")
-                        if (res.success) {
-                            router.push("/admin/dashboard")
-                        }
-                    }
-                } catch {
-                    localStorage.removeItem("auth_user")
-                    clearAdminToken()
+        let active = true
+        try { localStorage.removeItem("auth_admin_token") } catch {}
+        apiGet<{ success: boolean; sessionId: string; user: {role:string} }>("/api/admin-auth/verify-token")
+            .then(res => {
+                if (active && res.success && res.sessionId && res.user.role === "admin") {
+                    setAdminSessionMarker(res.sessionId)
+                    router.replace("/admin/dashboard")
                 }
-            }
-        }
-        verifySessionOnMount()
+            }).catch(() => {})
+        return () => { active = false }
     }, [router])
 
     // Countdown Timer logic
@@ -104,19 +94,13 @@ export default function AdminAuthPage() {
         try {
             const data = await apiPost<{
                 success: boolean
-                token: string
+                sessionId: string
                 user: { _id: string; name: string; email: string; role: string }
                 message: string
             }>("/api/admin-auth/verify-otp", { email, otp: otpCode })
 
-            if (data.success) {
-                // Persist the JWT so admin requests authenticate via Bearer header
-                // and not solely via the cross-origin HttpOnly cookie.
-                // Dual auth is intentional: HttpOnly cookie is primary (same-origin),
-                // Bearer is fallback if the cross-origin cookie is blocked/dropped.
-                if (data.token) setAdminToken(data.token)
-                localStorage.setItem("auth_user", JSON.stringify(data.user))
-                try { sessionStorage.setItem("handloomer_admin_session_verified", "true") } catch {}
+            if (data.success && data.sessionId && data.user.role === "admin") {
+                setAdminSessionMarker(data.sessionId)
                 setError(null)
                 setIsAuthenticating(true)
                 toast.success("Authenticated successfully")
@@ -275,7 +259,7 @@ export default function AdminAuthPage() {
                                         <Input
                                             id="email"
                                             type="email"
-                                            placeholder="admin@linensaree.com"
+                                            placeholder="admin@handloomer.com"
                                             className="pl-10 pr-4 h-12 rounded-lg border-[#E5E2DC] bg-white hover:border-[#8F8C84]/60 focus:border-[#1A1A1A] focus:ring-0 focus-visible:ring-0 transition-colors text-sm font-sans"
                                             value={email}
                                             onChange={(e) => setEmail(e.target.value)}

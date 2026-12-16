@@ -1,17 +1,16 @@
 "use client"
 
 import { useState, useEffect } from "react"
+import { ReportStoreScope } from "./report-store"
 import { useRouter } from "next/navigation"
 import { AdminSidebar } from "@/components/admin/sidebar"
 import { AdminHeader } from "@/components/admin/header"
 import { PageTransition } from "@/components/admin/page-transition"
 import { CategoryProvider } from "@/context/category-context"
 import { BlogProvider } from "@/context/blog-context"
-import { apiGet, clearAdminToken } from "@/lib/api"
+import { apiGet, setAdminSessionMarker, subscribeAdminSession } from "@/lib/api"
 import { Loader2, ShieldAlert } from "lucide-react"
-import { toast } from "sonner"
 
-export const ADMIN_SESSION_VERIFIED_KEY = "handloomer_admin_session_verified"
 
 export default function AdminLayout({
     children,
@@ -22,46 +21,30 @@ export default function AdminLayout({
     const [isSidebarOpen, setIsSidebarOpen] = useState(false)
     // Dead manual-collapse model removed — sidebar uses hover/focus expansion only.
 
-    // Session guard below.
-    // One session manager: if already verified this lifecycle (flag set),
-    // stay on UI and verify silently; hard load shows minimal loader once.
-    // Backend verify-token remains authoritative — flag is UX only.
-    const [isAuthorizing, setIsAuthorizing] = useState(() => {
-        try { return sessionStorage.getItem(ADMIN_SESSION_VERIFIED_KEY) !== "true" } catch { return true }
-    })
+    const [isAuthorizing, setIsAuthorizing] = useState(true)
     const [authError, setAuthError] = useState<string | null>(null)
 
     useEffect(() => {
-        const verifyAdminSession = async () => {
-            const userStr = localStorage.getItem("auth_user")
-            if (!userStr) {
-                router.push("/admin")
-                return
-            }
-            try {
-                const user = JSON.parse(userStr)
-                if (user.role !== "admin") {
-                    throw new Error("Account does not possess administrator privileges.")
-                }
-                const res = await apiGet<{ success: boolean; user: any }>("/api/admin-auth/verify-token")
-                if (res.success) {
-                    try { sessionStorage.setItem(ADMIN_SESSION_VERIFIED_KEY, "true") } catch {}
-                    setIsAuthorizing(false)
-                } else {
-                    throw new Error("Backend verification failed.")
-                }
-            } catch (err: any) {
-                localStorage.removeItem("auth_user")
-                clearAdminToken()
-                try { sessionStorage.removeItem(ADMIN_SESSION_VERIFIED_KEY) } catch {}
-                setAuthError(err.message || "Session expired. Please log in again.")
-                toast.error(err.message || "Administrative session expired. Please log in again.")
-                setTimeout(() => {
-                    router.push("/admin")
-                }, 2000)
-            }
-        }
-        void verifyAdminSession()
+        let active = true
+        let unsubscribe = () => {}
+        apiGet<{success:boolean; sessionId:string; user:{role:string}}>("/api/admin-auth/verify-token")
+            .then(res => {
+                if (!active) return
+                if (!res.success || !res.sessionId || res.user.role !== "admin") throw new Error("Sign in required")
+                setAdminSessionMarker(res.sessionId)
+                unsubscribe = subscribeAdminSession(id => {
+                    if (id !== res.sessionId) {
+                        setIsAuthorizing(true)
+                        router.replace("/admin")
+                    }
+                })
+                setIsAuthorizing(false)
+            }).catch(() => {
+                if (!active) return
+                setAuthError("Please sign in again.")
+                router.replace("/admin")
+            })
+        return () => { active = false; unsubscribe() }
     }, [router])
 
     if (authError) {
@@ -105,9 +88,9 @@ export default function AdminLayout({
                         {/* Content reserves exactly the 64px collapsed rail width */}
                         <div className="flex flex-col min-w-0 lg:pl-16">
                             <main className="flex-1 px-3 py-4 md:px-4 w-full">
-                                <PageTransition>
-                                    {children}
-                                </PageTransition>
+                                <ReportStoreScope>
+                                    <PageTransition>{children}</PageTransition>
+                                </ReportStoreScope>
                             </main>
                         </div>
                     </div>

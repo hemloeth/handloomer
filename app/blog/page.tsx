@@ -8,7 +8,7 @@ import { Calendar, User, ArrowRight, Search } from "lucide-react"
 import Link from "next/link"
 import Image from "next/image"
 import { resolveMediaUrl } from "@/lib/media"
-import { API_BASE_URL } from "@/lib/api"
+import { API_BASE_URL, storefrontFetch } from "@/lib/api"
 
 interface BlogPost {
   id: string;
@@ -35,7 +35,7 @@ export default function BlogPage() {
     const fetchBlogs = async () => {
       try {
         const apiUrl = API_BASE_URL
-        const response = await fetch(`${apiUrl}/api/blog/allblogs`)
+        const response = await storefrontFetch(`${apiUrl}/api/blog/allblogs`)
         const data = await response.json()
 
         if (data.success && data.blogs) {

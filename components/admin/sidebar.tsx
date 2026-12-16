@@ -16,10 +16,12 @@ import {
     X,
     Sparkles,
     Star,
+    Mail,
     Tag
 } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { apiPost, clearAdminToken } from "@/lib/api"
+import { toast } from "sonner"
+import { apiPost, clearAdminSessionMarker } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 
 interface AdminSidebarProps {
@@ -45,6 +47,11 @@ const sidebarSections = [
                 title: "Customers",
                 href: "/admin/customers",
                 icon: Users,
+            },
+            {
+                title: "Enquiries",
+                href: "/admin/enquiries",
+                icon: Mail,
             },
             {
                 title: "Reviews",
@@ -194,12 +201,11 @@ export function AdminSidebar({ isOpen, onClose }: AdminSidebarProps) {
 
     const handleLogout = async () => {
         try {
-            try { await apiPost("/api/user/logout", {}) } catch {}
-            try { sessionStorage.removeItem("handloomer_admin_session_verified") } catch {}
-            localStorage.removeItem("auth_user")
-            clearAdminToken()
-        } finally {
+            await apiPost("/api/admin-auth/logout", {})
+            clearAdminSessionMarker()
             window.location.href = "/admin"
+        } catch {
+            toast.error("Could not sign out. Please retry.")
         }
     }
 

@@ -6,11 +6,11 @@ import { ProductReviews } from "@/components/products/product-reviews"
 import { JsonLd } from "@/components/common/json-ld"
 import { DiscoveryFeed } from "@/components/products/discovery-feed"
 import { RecentlyViewed } from "@/components/products/recently-viewed"
-import { fetchProductBySku, fetchProductBySlug, fetchPaginatedProducts } from "@/lib/products"
+import { fetchProductBySlug, fetchPaginatedProducts } from "@/lib/products"
 import type { Product } from "@/lib/products"
 import { notFound } from "next/navigation"
 import { resolveMediaUrl } from "@/lib/media"
-import { getOpenGraphImageUrl } from "@/lib/cloudinary-utils"
+import { site, pageSeo } from "@/lib/site"
 import type { Metadata } from "next"
 
 export const dynamic = "force-dynamic";
@@ -20,27 +20,7 @@ interface Props {
   params: Promise<{ slug: string }>
 }
 
-const getProduct = cache(async (slug: string): Promise<Product | null> => {
-  // 1. Candidate SKU suffixes if slug contains hyphens (supports hyphens inside SKUs)
-  if (slug.includes('-')) {
-    const parts = slug.split('-');
-    for (let segs = 1; segs < parts.length && segs <= 6; segs++) {
-      const candidateSku = parts.slice(parts.length - segs).join('-');
-      const product = await fetchProductBySku(candidateSku);
-      if (product) return product;
-    }
-  }
-
-  // 2. Direct SKU attempt
-  const directSkuProduct = await fetchProductBySku(slug);
-  if (directSkuProduct) return directSkuProduct;
-
-  // 3. Fallback to /api/product/by-slug/:slug (full data resolution for legacy name slugs)
-  const productBySlug = await fetchProductBySlug(slug);
-  if (productBySlug) return productBySlug;
-
-  return null;
-})
+const getProduct = cache(fetchProductBySlug)
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params
@@ -52,40 +32,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     }
   }
 
-  const images = []
-  if (product.image) images.push(resolveMediaUrl(product.image))
-  if (product.images) images.push(...product.images.map(img => resolveMediaUrl(img)))
-
-  const finalImages = images.length > 0 ? images : ["/placeholder.svg"]
-
-  const ogImageUrl = getOpenGraphImageUrl(finalImages[0]);
-
-  return {
-    title: `${product.name} | Handloomer`,
-    description: product.description,
-    openGraph: {
-      title: `${product.name} | Handloomer`,
-      description: product.description,
-      url: `/product/${slug}`,
-      siteName: 'Handloomer',
-      images: [
-        {
-          url: ogImageUrl,
-          width: 1200,
-          height: 630,
-          alt: product.name,
-        },
-      ],
-      locale: 'en_IN',
-      type: 'website',
-    },
-    twitter: {
-      card: 'summary_large_image',
-      title: `${product.name} | Handloomer`,
-      description: product.description,
-      images: [ogImageUrl],
-    },
-  }
+  const image = product.image || product.images[0]
+  return pageSeo("/product/" + encodeURIComponent(product.slug), product.name + " | Handloomer",
+    product.description || site.description, image ? resolveMediaUrl(image) : site.logo)
 }
 
 export default async function ProductPage({ params }: Props) {
@@ -102,16 +51,16 @@ export default async function ProductPage({ params }: Props) {
     "@context": "https://schema.org",
     "@type": "Product",
     "name": product.name,
-    "image": product.images,
+    "image": product.images.map(image => new URL(resolveMediaUrl(image), site.origin).href),
     "description": product.description,
-    "sku": product.id,
+    "sku": product.sku || product.id,
     "brand": {
       "@type": "Brand",
       "name": "Handloomer"
     },
     "offers": {
       "@type": "Offer",
-      "url": `${process.env.NEXT_PUBLIC_BASE_URL || ''}/product/${product.slug}`,
+      "url": site.origin + "/product/" + encodeURIComponent(product.slug),
       "priceCurrency": "INR",
       "price": product.price,
       "itemCondition": "https://schema.org/NewCondition",
@@ -119,13 +68,13 @@ export default async function ProductPage({ params }: Props) {
         ? "https://schema.org/InStock" 
         : "https://schema.org/OutOfStock"
     },
-    ...(product.averageRating && {
+    ...(product.averageRating && product.totalReviews ? {
       "aggregateRating": {
         "@type": "AggregateRating",
         "ratingValue": product.averageRating,
-        "reviewCount": product.totalReviews || 0
+        "reviewCount": product.totalReviews
       }
-    })
+    } : {})
   }
 
   // Discovery replaces static related: first batch (8) is the Suspense

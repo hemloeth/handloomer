@@ -78,9 +78,8 @@ export default function AccountPage() {
     }
   }
 
-  const handleLogout = () => {
-    logout()
-    router.push("/account/login")
+  const handleLogout = async () => {
+    if (await logout()) router.push("/account/login")
   }
 
   // Get user initials

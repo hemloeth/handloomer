@@ -532,11 +532,11 @@ export default function ReturnsPage() {
                 Call: +91 92641-51111
               </a>
               <a 
-                href="mailto:linensaree001@gmail.com" 
+                href="mailto:support@handloomer.com"
                 className="inline-flex items-center justify-center px-8 py-4 border border-primary text-primary rounded-lg hover:bg-primary/5 transition-colors font-medium"
               >
                 <Mail className="w-4 h-4 mr-2" />
-                Email: linensaree001@gmail.com
+                Email: support@handloomer.com
               </a>
             </div>
             <p className="font-sans text-muted-foreground text-sm mt-6">

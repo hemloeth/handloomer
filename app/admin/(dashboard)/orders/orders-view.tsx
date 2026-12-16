@@ -197,16 +197,9 @@ export function AdminOrdersView({ controller }: AdminOrdersViewProps) {
   const formatStatus = (status: string) =>
     status.replace(/_/g, " ").replace(/\b\w/g, (l) => l.toUpperCase())
 
-  // Store identity badge derived strictly from trusted order.storeId (with fallback to canonical prefix)
-  const renderStoreBadge = (storeId?: string, orderId?: string) => {
-    let normalized = (storeId || "").trim().toLowerCase()
-    if (!normalized || normalized === "unknown") {
-      if (orderId && orderId.toUpperCase().startsWith("LS-")) {
-        normalized = "linen"
-      } else if (orderId && orderId.toUpperCase().startsWith("HL-")) {
-        normalized = "handloomer"
-      }
-    }
+  // Legacy order prefixes do not prove which store owns a parcel.
+  const renderStoreBadge = (storeId?: string) => {
+    const normalized = (storeId || "").trim().toLowerCase()
     if (normalized === "handloomer") {
       return (
         <span
@@ -435,7 +428,7 @@ export function AdminOrdersView({ controller }: AdminOrdersViewProps) {
                       </button>
                     </div>
                   </TableCell>
-                  <TableCell className="align-top whitespace-nowrap">{renderStoreBadge(order.storeId, order.orderId)}</TableCell>
+                  <TableCell className="align-top whitespace-nowrap">{renderStoreBadge(order.storeId)}</TableCell>
                   <TableCell>
                     <div>
                       <div className="font-medium">{getCustomerName(order)}</div>
@@ -566,7 +559,7 @@ export function AdminOrdersView({ controller }: AdminOrdersViewProps) {
                         >
                           Cancel Order
                         </DropdownMenuItem>
-                        {order.payment?.status === "paid" && (order.status === "cancelled" || order.refund?.status === "failed") && (
+                        {order.payment?.status === "paid" && order.payment?.method !== "cod" && (order.status === "cancelled" || order.status === "returned" || order.refund?.status === "failed") && (
                           <DropdownMenuItem
                             onClick={() => triggerAdminRefund(order._id)}
                             className="text-blue-600 font-medium"
@@ -584,18 +577,22 @@ export function AdminOrdersView({ controller }: AdminOrdersViewProps) {
                         )}
                         {order.payment?.method === "cod" && (order.status === "delivered" || order.codAccounting?.collectedAtDelivery || order.codAccounting?.remittanceStatus === "pending") && order.codAccounting?.remittanceStatus !== "remitted" && (
                           <DropdownMenuItem
-                            onClick={() => setCodOrder(order)}
+                            onClick={() => {
+                              setCodAmount(""); setCodUtr(""); setCodDiscrepancyReason("")
+                              setCodAction(order.codAccounting?.collectedAtDelivery ? "confirm_remittance" : "confirm_collection")
+                              setCodOrder(order)
+                            }}
                             className="text-amber-700 font-medium"
                           >
                             Reconcile COD Remittance
                           </DropdownMenuItem>
                         )}
-                        {(order.status === "returned" || order.reservation?.state === "return_pending") && !order.returnInfo?.stockRestored && (
+                        {order.reservation?.state === "return_pending" && order.returnInfo?.status !== "confirmed" && !order.returnInfo?.stockRestored && (
                           <DropdownMenuItem
                             onClick={() => setReturnOrder(order)}
                             className="text-purple-600 font-medium"
                           >
-                            Confirm Return & Restock
+                            Inspect Physical Return
                           </DropdownMenuItem>
                         )}
                       </DropdownMenuContent>
@@ -675,7 +672,7 @@ export function AdminOrdersView({ controller }: AdminOrdersViewProps) {
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <h2 className="text-2xl font-serif font-bold text-primary font-mono">{viewOrder.orderId}</h2>
-                    {renderStoreBadge(viewOrder.storeId, viewOrder.orderId)}
+                    {renderStoreBadge(viewOrder.storeId)}
                     <button
                       type="button"
                       onClick={() => copyToClipboard(viewOrder.orderId, "Order ID")}
@@ -754,10 +751,10 @@ export function AdminOrdersView({ controller }: AdminOrdersViewProps) {
                     {viewOrder.shiprocket?.awbCode && (
                       <div className="text-xs text-muted-foreground mt-1">
                         AWB: {viewOrder.shiprocket.awbCode}
-                        {viewOrder.shiprocket.trackingUrl && (
+                        {viewOrder.storeId && /^[\w-]{1,40}$/.test(viewOrder.shiprocket.awbCode) && (
                           <>
                             {" "}
-                            <a href={viewOrder.shiprocket.trackingUrl} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline inline-flex items-center gap-0.5">
+                            <a href={`https://shiprocket.co/tracking/${viewOrder.shiprocket.awbCode}`} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline inline-flex items-center gap-0.5">
                               Track <ExternalLink className="w-3 h-3" />
                             </a>
                           </>
@@ -928,8 +925,16 @@ export function AdminOrdersView({ controller }: AdminOrdersViewProps) {
             />
             <div className="flex gap-2 justify-end">
               <Button variant="outline" size="sm" onClick={() => setHoldOrder(null)}>Cancel</Button>
-              <Button variant="destructive" size="sm" disabled={actionLoading} onClick={() => handleResolveHoldSubmit("cancel_order")}>Cancel Order</Button>
-              <Button size="sm" disabled={actionLoading} onClick={() => handleResolveHoldSubmit("clear_hold")}>Clear Hold</Button>
+              {holdOrder.cancellation?.status === "requested" && !holdOrder.cancellation.resolvedAt ? (
+                holdOrder.cancellation.manualReview ? (
+                  <Button size="sm" disabled={actionLoading} onClick={() => handleResolveHoldSubmit("retry_cancellation")}>
+                    Retry cancellation once
+                  </Button>
+                ) : <span className="text-xs">Waiting for courier confirmation</span>
+              ) : <>
+                <Button variant="destructive" size="sm" disabled={actionLoading} onClick={() => handleResolveHoldSubmit("cancel_order")}>Cancel Order</Button>
+                <Button size="sm" disabled={actionLoading} onClick={() => handleResolveHoldSubmit("clear_hold")}>Clear Hold</Button>
+              </>}
             </div>
           </div>
         </div>
@@ -940,18 +945,30 @@ export function AdminOrdersView({ controller }: AdminOrdersViewProps) {
         <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onClick={() => setCodOrder(null)}>
           <div className="relative w-full max-w-md bg-card rounded-lg shadow-2xl border border-border p-6 space-y-4" onClick={e => e.stopPropagation()}>
             <h3 className="text-lg font-serif font-bold text-foreground">Reconcile COD Remittance</h3>
+            <div>{renderStoreBadge(codOrder.storeId)}</div>
             <p className="text-xs text-muted-foreground">Order #{codOrder.orderId} · Amount Due: ₹{codOrder.pricing.total.toLocaleString("en-IN")}</p>
             <div className="flex gap-4 text-xs">
               <label className="flex items-center gap-1.5 cursor-pointer">
-                <input type="radio" checked={codAction === "confirm_remittance"} onChange={() => setCodAction("confirm_remittance")} />
-                Confirm Remittance
+                {codOrder.codAccounting?.collectedAtDelivery ? <>
+                  <input type="radio" checked={codAction === "confirm_remittance"} onChange={() => setCodAction("confirm_remittance")} />
+                  Confirm remittance
+                </> : <>
+                  <input type="radio" checked={codAction === "confirm_collection"} onChange={() => setCodAction("confirm_collection")} />
+                  Confirm collection
+                </>}
               </label>
               <label className="flex items-center gap-1.5 cursor-pointer">
                 <input type="radio" checked={codAction === "record_discrepancy"} onChange={() => setCodAction("record_discrepancy")} />
                 Record Discrepancy
               </label>
             </div>
-            {codAction === "confirm_remittance" ? (
+            {codAction === "confirm_collection" ? (
+              <label className="block text-sm">
+                Confirm the amount collected on delivery (INR)
+                <Input type="number" min="0.01" step="0.01" placeholder={String(codOrder.pricing.total)}
+                  value={codAmount} onChange={e => setCodAmount(e.target.value)} />
+              </label>
+            ) : codAction === "confirm_remittance" ? (
               <div className="space-y-2 text-xs">
                 <div>
                   <label className="block text-muted-foreground mb-1">Bank UTR Reference:</label>
@@ -959,7 +976,7 @@ export function AdminOrdersView({ controller }: AdminOrdersViewProps) {
                 </div>
                 <div>
                   <label className="block text-muted-foreground mb-1">Remitted Amount (₹, optional - defaults to full):</label>
-                  <Input placeholder={String(codOrder.pricing.total)} value={codAmount} onChange={e => setCodAmount(e.target.value)} />
+                  <Input placeholder={String((codOrder.codAccounting?.collectedAmountPaise || 0) / 100)} value={codAmount} onChange={e => setCodAmount(e.target.value)} />
                 </div>
               </div>
             ) : (
@@ -970,7 +987,7 @@ export function AdminOrdersView({ controller }: AdminOrdersViewProps) {
             )}
             <div className="flex gap-2 justify-end">
               <Button variant="outline" size="sm" onClick={() => setCodOrder(null)}>Cancel</Button>
-              <Button size="sm" disabled={actionLoading} onClick={handleCodReconcileSubmit}>Save Reconciliation</Button>
+              <Button size="sm" disabled={actionLoading || (codAction === "confirm_collection" && !codAmount.trim())} onClick={handleCodReconcileSubmit}>Save Reconciliation</Button>
             </div>
           </div>
         </div>
@@ -991,7 +1008,7 @@ export function AdminOrdersView({ controller }: AdminOrdersViewProps) {
                 </select>
               </div>
               <div className="flex items-center gap-2 pt-1">
-                <input type="checkbox" id="restockCheck" checked={returnRestock} onChange={e => setReturnRestock(e.target.checked)} />
+                <input type="checkbox" id="restockCheck" disabled={returnCondition !== "intact"} checked={returnCondition === "intact" && returnRestock} onChange={e => setReturnRestock(e.target.checked)} />
                 <label htmlFor="restockCheck" className="cursor-pointer">Restore product inventory count</label>
               </div>
               <div>

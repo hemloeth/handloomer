@@ -1,7 +1,9 @@
 "use client"
 
-import { createContext, useContext, useState, useEffect, type ReactNode } from "react"
+import { createContext, useContext, useState, useRef, useEffect, type ReactNode } from "react"
 import { apiGet, apiPost, apiPut, setApiDedupeScope } from "@/lib/api"
+
+import { toast } from "sonner"
 
 interface User {
     _id?: string
@@ -17,7 +19,7 @@ interface AuthContextType {
     loginEvent: number  // Increments on each login — cart/wishlist watch this
     login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>
     signup: (name: string, email: string, phone: string, password: string) => Promise<{ success: boolean; error?: string }>
-    logout: () => void
+    logout: () => Promise<boolean>
     updateProfile: (data: Partial<User>) => Promise<void>
 }
 
@@ -28,161 +30,86 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const [isHydrated, setIsHydrated] = useState(false)
     const [loginEvent, setLoginEvent] = useState(0)
 
-    // Keep the API de-duplication identity scoped to the CURRENT account, so a
-    // logged-out or different-account in-flight read can never satisfy another
-    // account's request. Uses only the non-secret user id (or "anon").
+    const generation = useRef(0)
+    const marker = "handloomer:customer-change"
+    const publish = () => {
+        try { localStorage.setItem(marker, crypto.randomUUID()) } catch {}
+    }
+    const apply = (profile: any) => {
+        if (profile && (!profile._id || profile.storeId !== "handloomer" || profile.role !== "user")) {
+            throw new Error("Unexpected storefront profile")
+        }
+        generation.current++
+        setApiDedupeScope(profile?._id || "anon")
+        setUser(profile ? { _id: profile._id, name: profile.name, email: profile.email, phone: profile.phone } : null)
+        setIsHydrated(true)
+        if (!profile) setLoginEvent(0)
+    }
+
     useEffect(() => {
-        setApiDedupeScope(user?._id ? String(user._id) : "anon")
-    }, [user])
-
-    // Authenticated session restoration on mount:
-    // Never treat unverified cached profile data as proof of authentication.
-    // Call GET /api/user/profile to verify token validity, expiration, and revocation.
-    useEffect(() => {
-        let isMounted = true;
-
-        const restoreSession = async () => {
-            const token = typeof window !== 'undefined' ? localStorage.getItem("user_token") : null;
-            if (!token) {
-                if (isMounted) {
-                    if (typeof window !== 'undefined') {
-                        localStorage.removeItem("auth_user");
-                    }
-                    setUser(null);
-                    setIsHydrated(true);
-                }
-                return;
-            }
-
-            try {
-                // Authoritatively verify session with the backend profile endpoint
-                const data = await apiGet('/api/user/profile');
-                const profileUser = data?.user || (data?._id ? data : null);
-
-                if (isMounted) {
-                    if (profileUser && profileUser._id) {
-                        const verifiedUser: User = {
-                            _id: profileUser._id,
-                            name: profileUser.name,
-                            email: profileUser.email,
-                            phone: profileUser.phone,
-                        };
-                        setUser(verifiedUser);
-                        if (typeof window !== 'undefined') {
-                            localStorage.setItem("auth_user", JSON.stringify(verifiedUser));
-                        }
-                    } else {
-                        // Empty or unrecognized profile payload
-                        setUser(null);
-                        if (typeof window !== 'undefined') {
-                            localStorage.removeItem("auth_user");
-                            localStorage.removeItem("user_token");
-                        }
-                    }
-                }
-            } catch (err: any) {
-                // Session expired, revoked, invalid, or 401/403
-                if (isMounted) {
-                    setUser(null);
-                    if (typeof window !== 'undefined') {
-                        localStorage.removeItem("auth_user");
-                        localStorage.removeItem("user_token");
-                    }
-                }
-            } finally {
-                if (isMounted) {
-                    setIsHydrated(true);
-                }
-            }
-        };
-
-        restoreSession();
-
-        const handleSessionExpired = () => {
-            setUser(null);
-            if (typeof window !== 'undefined') {
-                localStorage.removeItem("auth_user");
-                localStorage.removeItem("user_token");
-            }
-        };
-        window.addEventListener("auth:session_expired", handleSessionExpired);
+        try {
+            localStorage.removeItem("user_token")
+            localStorage.removeItem("auth_user")
+        } catch {}
+        const epoch = ++generation.current
+        apiGet("/api/user/profile", {cache:"no-store"}).then(data => {
+            if (generation.current === epoch) apply(data.user)
+        }).catch(() => {
+            if (generation.current === epoch) apply(null)
+        })
+        const expire = () => apply(null)
+        const changed = (event: StorageEvent) => {
+            if (event.key === marker) window.location.reload()
+        }
+        window.addEventListener("auth:session_expired", expire)
+        window.addEventListener("storage", changed)
         return () => {
-            isMounted = false;
-            window.removeEventListener("auth:session_expired", handleSessionExpired);
-        };
-    }, []);
+            generation.current++
+            window.removeEventListener("auth:session_expired", expire)
+            window.removeEventListener("storage", changed)
+        }
+    }, [])
 
-    const signup = async (name: string, email: string, phone: string, password: string) => {
+    const authenticate = async (path: string, fields: Record<string,string>) => {
+        const epoch = ++generation.current
         try {
-            const data = await apiPost('/api/user/register', { name, email, phone, password })
-
-            const userData = { _id: data._id, name: data.name, email: data.email, phone: data.phone }
-            setUser(userData)
-            if (typeof window !== 'undefined') {
-                localStorage.setItem("auth_user", JSON.stringify(userData));
-                if (data.token) { localStorage.setItem("user_token", data.token); }
-            }
-
-            // Signal cart/wishlist to sync
+            const data = await apiPost(path, fields)
+            const issued = data.user || data
+            if (!issued._id || issued.storeId !== "handloomer") throw new Error("Unexpected store")
+            setApiDedupeScope("anon")
+            const profile = await apiGet("/api/user/profile", {cache:"no-store"})
+            if (epoch !== generation.current || profile.user?._id !== issued._id) throw new Error("Session changed. Please retry.")
+            apply(profile.user)
             setLoginEvent(prev => prev + 1)
-
-            return { success: true }
-        } catch (error: any) {
-            return { success: false, error: error.message || "Something went wrong. Please try again." }
+            publish()
+            return {success:true}
+        } catch (e:any) {
+            return {success:false,error:e.message || "Sign-in failed"}
         }
     }
-
-    const login = async (email: string, password: string) => {
-        try {
-            const data = await apiPost('/api/user/login', { email, password })
-
-            const userObj = data.user || data;
-            const userData = { _id: userObj._id, name: userObj.name, email: userObj.email, phone: userObj.phone }
-            setUser(userData)
-            if (typeof window !== 'undefined') {
-                localStorage.setItem("auth_user", JSON.stringify(userData));
-                if (data.token) { localStorage.setItem("user_token", data.token); }
-            }
-
-            // Signal cart/wishlist to sync
-            setLoginEvent(prev => prev + 1)
-
-            return { success: true }
-        } catch (error: any) {
-            return { success: false, error: error.message || "Invalid email or password" }
-        }
-    }
-
+    const signup = (name:string,email:string,phone:string,password:string) =>
+        authenticate("/api/user/register", {name,email,phone,password})
+    const login = (email:string,password:string) => authenticate("/api/user/login", {email,password})
     const logout = async () => {
         try {
-            await apiPost('/api/user/logout', {})
-        } catch (error) {
-            console.error("Logout API failed:", error)
-        }
-        setUser(null)
-        if (typeof window !== 'undefined') {
-            localStorage.removeItem("auth_user");
-            localStorage.removeItem("user_token");
+            await apiPost("/api/user/logout", {})
+            apply(null)
+            publish()
+            return true
+        } catch {
+            toast.error("Sign out failed. Please retry.")
+            return false
         }
     }
-
     const updateProfile = async (data: Partial<User>) => {
         if (!user) return
-
-        // Persist to the server FIRST; only mirror into local state on success.
-        // Throws on failure so the caller can surface the error and keep the
-        // previous values intact.
-        await apiPut('/api/user/profile', data)
-
-        const updatedUser = { ...user, ...data }
-        setUser(updatedUser)
-        if (typeof window !== 'undefined') {
-            localStorage.setItem("auth_user", JSON.stringify(updatedUser))
-        }
+        const epoch = generation.current
+        await apiPut("/api/user/profile", data)
+        if (generation.current === epoch) setUser({...user, ...data, _id:user._id})
     }
 
     return (
-        <AuthContext.Provider
+        <AuthContext.Provider key={user?._id || "guest"}
             value={{
                 user,
                 isAuthenticated: !!user,

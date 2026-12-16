@@ -11,7 +11,7 @@ import { CheckoutProductMedia } from "@/components/common/checkout-product-media
 import Link from "next/link"
 import { toast } from "sonner"
 import { useAuth } from "@/context/auth-context"
-import { apiPost, ApiError } from "@/lib/api"
+import { apiPost as postRequest, isCurrentCustomer, ApiError } from "@/lib/api"
 import {
   attemptScope,
   payloadFingerprint,
@@ -29,7 +29,11 @@ import { Check, CreditCard, Truck, ShieldCheck, ArrowLeft, Tag, X, ChevronDown, 
 
 export default function CheckoutPage() {
   const { items, totalPrice, removePurchasedItems, isHydrated, flushCart, reconcileCart } = useCart()
-  const { user, isAuthenticated } = useAuth()
+  const { user, isAuthenticated, isHydrated: authReady } = useAuth()
+  const apiPost = async (endpoint: string, body: unknown) => {
+    if (!authReady || !isCurrentCustomer(user?._id)) throw new ApiError("Checkout account changed", 409)
+    return postRequest(endpoint, body)
+  }
   const [step, setStep] = useState(1)
   const [stateDropdownOpen, setStateDropdownOpen] = useState(false)
   const [stateSearch, setStateSearch] = useState("")
@@ -100,14 +104,39 @@ export default function CheckoutPage() {
   })
 
   const [isFetchingPincode, setIsFetchingPincode] = useState(false)
+  const [deliveryHint, setDeliveryHint] = useState("")
+  useEffect(() => {
+    let active = true
+    const pin = formData.pincode
+    setDeliveryHint("")
+    if (!/^\d{6}$/.test(pin)) return
+    const timer = setTimeout(async () => {
+      try {
+        const { apiGet, STORE_ID } = await import("@/lib/api")
+        const result = await apiGet("/api/order/check-serviceability?pincode=" + pin)
+        if (!active) return
+        if (result.storeId !== STORE_ID || result.pincode !== pin) throw new Error("Invalid route")
+        setDeliveryHint(result.serviceable === false ? "Delivery is unavailable for this PIN code."
+            : result.serviceable !== true ? "Courier availability is currently unknown."
+            : result.codAvailable === false ? "Delivery available. Cash on delivery unavailable."
+            : "Delivery available.")
+      } catch {
+        if (active) setDeliveryHint("Courier availability is currently unknown.")
+      }
+    }, 450)
+    return () => { active = false; clearTimeout(timer) }
+  }, [formData.pincode])
 
   useEffect(() => {
+    let active = true
+    setIsFetchingPincode(false)
     const fetchPincodeDetails = async () => {
       if (formData.pincode.length === 6) {
         setIsFetchingPincode(true)
         try {
           const response = await fetch(`https://api.postalpincode.in/pincode/${formData.pincode}`)
           const data = await response.json()
+          if (!active) return
           if (data && data[0] && data[0].Status === "Success") {
             const postOffice = data[0].PostOffice[0]
             const fetchedState = postOffice.State
@@ -129,7 +158,7 @@ export default function CheckoutPage() {
         } catch (error) {
           console.error("Error fetching pincode details", error)
         } finally {
-          setIsFetchingPincode(false)
+          if (active) setIsFetchingPincode(false)
         }
       }
     }
@@ -138,7 +167,7 @@ export default function CheckoutPage() {
       fetchPincodeDetails()
     }, 500)
     
-    return () => clearTimeout(timeoutId)
+    return () => { active = false; clearTimeout(timeoutId) }
   }, [formData.pincode])
 
   const filteredStates = indianStates.filter(s => s.label.toLowerCase().includes(stateSearch.toLowerCase()))
@@ -290,22 +319,24 @@ export default function CheckoutPage() {
 
   const [isPlacingOrder, setIsPlacingOrder] = useState(false)
   const [placedOrderId, setPlacedOrderId] = useState("")
+  const [placedDbId, setPlacedDbId] = useState<string>()
   const [authoritativeOrder, setAuthoritativeOrder] = useState<any>(null)
 
   // Fetch authoritative server order details upon order completion if not already provided
   useEffect(() => {
-    if (orderPlaced && placedOrderId && !authoritativeOrder) {
+    if (authReady && orderPlaced && placedOrderId && !authoritativeOrder) {
       let active = true;
       (async () => {
         try {
           const { apiGet, apiPost } = await import("@/lib/api");
           // If authenticated, fetch via user order endpoint
           if (isAuthenticated) {
-            const res = await apiGet(`/api/order/${encodeURIComponent(placedOrderId)}`);
-            if (active && res && res.success && res.order) {
+            if (!placedDbId || !/^[a-f\d]{24}$/i.test(placedDbId)) return;
+            const res = await apiGet(`/api/order/${placedDbId}`);
+            if (active && res?.success && res.order?.orderId === placedOrderId && res.order._id === placedDbId) {
               setAuthoritativeOrder(res.order);
-              return;
             }
+            return;
           }
           // For guests or unauthenticated context, track securely via orderId + email
           const customerEmail = formData.email || (user as any)?.email;
@@ -314,7 +345,7 @@ export default function CheckoutPage() {
               orderId: placedOrderId,
               email: customerEmail,
             });
-            if (active && res && res.success && res.order) {
+            if (active && res?.success && res.order?.orderId === placedOrderId) {
               setAuthoritativeOrder(res.order);
             }
           }
@@ -324,7 +355,7 @@ export default function CheckoutPage() {
       })();
       return () => { active = false; };
     }
-  }, [orderPlaced, placedOrderId, authoritativeOrder, isAuthenticated, formData.email, user])
+  }, [authReady, orderPlaced, placedOrderId, placedDbId, authoritativeOrder, isAuthenticated, formData.email, user])
   const [paymentPending, setPaymentPending] = useState(false)
   const [pendingOrderId, setPendingOrderId] = useState("")
 
@@ -366,14 +397,15 @@ export default function CheckoutPage() {
     retryManagerRef.current.invalidateAll()
   }, [scope])
 
-  const finalizeSuccess = (orderId: string, purchased?: Array<{ productId: string; quantity: number }>, orderData?: any) => {
+  const finalizeSuccess = (orderId: string, purchased?: Array<{ productId: string; quantity: number }>, orderData?: any, dbId?: string) => {
     if (!retryManagerRef.current.deduplicateSuccess(orderId)) return
     retryManagerRef.current.reset()
     const linesToSettle = purchased || pendingOrder?.purchasedLines || loadAttempt(scope)?.purchasedLines
     clearAttempt(scope)
     setPendingOrder(null)
     if (linesToSettle) removePurchasedItems(linesToSettle)
-    if (orderData) setAuthoritativeOrder(orderData)
+    setPlacedDbId(dbId)
+    if (orderData?.orderId === orderId) setAuthoritativeOrder(orderData)
     setPlacedOrderId(orderId)
     setIsVerifyingPayment(false)
     setOrderPlaced(true)
@@ -559,7 +591,14 @@ export default function CheckoutPage() {
         return
       }
       case "success": {
-        finalizeSuccess(orderId!, purchasedLines, resp?.order)
+        // Initial checkout returns a flat summary. Verification nests it under order.
+        const summary = resp?.order ?? (resp?.pricing && resp?.paymentMethod ? {
+          orderId: resp.orderId,
+          pricing: resp.pricing,
+          payment: { method: resp.paymentMethod, status: resp.paymentStatus },
+          isZeroPayable: resp.isZeroPayable,
+        } : undefined)
+        finalizeSuccess(orderId!, purchasedLines, summary, dbId)
         return
       }
       case "unknown":
@@ -643,7 +682,7 @@ export default function CheckoutPage() {
     const orderId = pendingOrder?.orderId || a?.orderId
     if (orderId && a?.paymentStatus === "paid") {
       toast.info("Your order payment has been confirmed.")
-      finalizeSuccess(orderId, a?.purchasedLines)
+      finalizeSuccess(orderId, a?.purchasedLines, undefined, pendingOrder?.dbId || a?.orderDbId)
       return
     }
     if (a?.phase === "awaiting_verify") {
@@ -660,7 +699,7 @@ export default function CheckoutPage() {
 
   // One-shot reload recovery: settle an attempt whose outcome was interrupted.
   useEffect(() => {
-    if (recoveredRef.current || !isHydrated) return
+    if (recoveredRef.current || !authReady || !isHydrated) return
     recoveredRef.current = true
     const a = loadAttempt(scope)
     if (!a) return
@@ -728,7 +767,7 @@ export default function CheckoutPage() {
       return
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isHydrated, scope])
+  }, [isHydrated, authReady, scope])
 
   // Shared helper to clear checkout loading states across all flows (initial, resume, recheck)
   const clearCheckoutLoadingStates = (identity?: CheckoutOperationIdentity | ModalSession | null) => {
@@ -1151,6 +1190,7 @@ export default function CheckoutPage() {
           }
         } else if (
           !(placeErr instanceof ApiError) || // raw network failure — outcome unknown
+          code === 'CHECKOUT_IN_PROGRESS' ||
           status === 408 ||
           status === 429 ||
           (typeof status === 'number' && status >= 500)
@@ -1209,7 +1249,7 @@ export default function CheckoutPage() {
     }
   }
 
-  if (!isHydrated) {
+  if (!authReady || !isHydrated) {
     return (
       <main className="min-h-screen">
         <Header />
@@ -1337,7 +1377,7 @@ export default function CheckoutPage() {
             <p className="text-sm text-muted-foreground mb-6 leading-relaxed">
               {successDescription}{" "}
               <span className="font-semibold text-foreground">
-                {authoritativeOrder?.shippingAddress?.email || formData.email || "your email"}
+                {user?.email || formData.email || "your email"}
               </span>.
             </p>
             <div className="bg-muted/50 rounded-xl p-5 mb-6 text-left space-y-3 border border-border/80">
@@ -1359,7 +1399,7 @@ export default function CheckoutPage() {
               )}
             </div>
             <div className="flex flex-col sm:flex-row gap-3 justify-center items-center">
-              <Link href={`/track-order?orderId=${encodeURIComponent(placedOrderId)}&email=${encodeURIComponent(formData.email || "")}`} className="w-full sm:w-auto">
+              <Link href={`/track-order?orderId=${encodeURIComponent(placedOrderId)}`} className="w-full sm:w-auto">
                 <Button variant="outline" className="border-primary text-primary hover:bg-primary/10 w-full sm:w-auto h-11">
                   Track This Order
                 </Button>
@@ -1454,7 +1494,7 @@ export default function CheckoutPage() {
                   )}
                 </Button>
                 <Link
-                  href={`/track-order?orderId=${encodeURIComponent(pendingOrderId)}&email=${encodeURIComponent(formData.email || "")}`}
+                  href={`/track-order?orderId=${encodeURIComponent(pendingOrderId)}`}
                   className="w-full sm:flex-1"
                 >
                   <Button variant="outline" className="w-full" disabled={isCheckingPending || isResumingPayment}>
@@ -1741,6 +1781,7 @@ export default function CheckoutPage() {
                                   </div>
                                 )}
                               </div>
+                              {deliveryHint && <p role="status" className="mt-1 text-xs text-muted-foreground">{deliveryHint}</p>}
                               {formErrors.pincode && (
                                 <p className="text-xs text-red-500 mt-1">{formErrors.pincode}</p>
                               )}

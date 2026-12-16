@@ -84,8 +84,8 @@ describe("Mutation errors propagate (no false success)", () => {
 // ---------------------------------------------------------------------------
 describe("Admin session + logout + freshness", () => {
   const layout = read("app/admin/(dashboard)/layout.tsx");
-  test("layout verifies backend token but skips loader when already verified", () => {
-    assert.match(layout, /ADMIN_SESSION_VERIFIED_KEY/);
+  test("layout verifies backend token before rendering admin content", () => {
+    assert.doesNotMatch(layout, /auth_user/);
     assert.match(layout, /verify-token/);
     assert.match(layout, /Verifying session/);
     assert.doesNotMatch(layout, /Authorizing Session/);
@@ -96,8 +96,8 @@ describe("Admin session + logout + freshness", () => {
     const header = read("components/admin/header.tsx");
     const sidebar = read("components/admin/sidebar.tsx");
     for (const src of [header, sidebar]) {
-      assert.match(src, /apiPost\("\/api\/user\/logout"/);
-      assert.match(src, /clearAdminToken/);
+      assert.match(src, /apiPost\("\/api\/admin-auth\/logout"/);
+      assert.match(src, /clearAdminSessionMarker/);
     }
   });
   test("provider keeps stale-time, dedupe, race guards and separate refresh flag", () => {

@@ -1,10 +1,10 @@
 "use client"
 
-import { useEffect, useState, useMemo } from "react"
+import { useState, useMemo } from "react"
 import Image from "next/image"
 import Link from "next/link"
 import { Heart, ShoppingBag, Check } from "lucide-react"
-import { useCart } from "@/context/cart-context"
+import { useAddToCart } from "@/context/cart-context"
 import { useWishlist } from "@/context/wishlist-context"
 import { StarRating } from "@/components/common/star-rating"
 import type { Product } from "@/lib/products"
@@ -18,7 +18,7 @@ interface ProductCardProps {
   eager?: boolean
 }
 
-const CARD_SIZES = "(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+const CARD_SIZES = "(max-width: 639px) calc(50vw - 24px), (max-width: 1023px) 33vw, (max-width: 1499px) 25vw, 360px"
 
 // Intent-based prefetch: Link renders prefetch={false} until hover/focus/touch,
 // then Next prefetches only that product (deduped by Next). Native <Link>,
@@ -44,7 +44,7 @@ export function CardImage({ src, alt, eager, className, onLoad }: { src: string;
         height={650}
         sizes={CARD_SIZES}
         loading={eager ? "eager" : "lazy"}
-        fetchPriority={eager ? "high" : "auto"}
+        fetchPriority={eager ? "high" : "low"}
         onLoad={() => {
           setLoaded(true)
           onLoad?.()
@@ -61,18 +61,13 @@ export function CardImage({ src, alt, eager, className, onLoad }: { src: string;
 }
 
 export function ProductCard({ product, className, eager = false }: ProductCardProps) {
-  const { addToCart } = useCart()
-  const { addToWishlist, removeFromWishlist, isInWishlist } = useWishlist()
+  const addToCart = useAddToCart()
+  const { addToWishlist, removeFromWishlist, isInWishlist, isHydrated } = useWishlist()
   const [isAdded, setIsAdded] = useState(false)
-  const [mounted, setMounted] = useState(false)
   const [initialLoaded, setInitialLoaded] = useState(false)
- 
-  useEffect(() => {
-    setMounted(true)
-  }, [])
 
   const discount = Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)
-  const isWishlisted = mounted ? isInWishlist(product.id) : false
+  const isWishlisted = isHydrated ? isInWishlist(product.id) : false
 
   const avgRating = product.averageRating || 0
   const totalReviews = product.totalReviews || 0
@@ -128,7 +123,7 @@ export function ProductCard({ product, className, eager = false }: ProductCardPr
                 height={650}
                 sizes={CARD_SIZES}
                 loading={eager ? "eager" : "lazy"}
-                fetchPriority={eager ? "high" : "auto"}
+                fetchPriority={eager ? "high" : "low"}
                 onLoad={() => setInitialLoaded(true)}
                 className={cn(
                   "w-full h-auto block object-cover transition-all duration-500 group-hover:scale-105",
@@ -247,6 +242,7 @@ export function ProductCard({ product, className, eager = false }: ProductCardPr
           </div>
         ) : (
           <Link
+            prefetch={false}
             href={`/checkout?product=${product.id}`}
             className="flex-1 h-full flex items-center justify-center bg-background border border-primary text-primary hover:bg-primary/5 px-3 text-[10px] md:text-xs font-bold transition-all rounded-sm active:scale-95 shadow-sm uppercase tracking-wider text-center"
             onClick={() => addToCart(product)}

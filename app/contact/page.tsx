@@ -33,7 +33,7 @@ export default function ContactPage() {
 
     try {
       const data = await apiPost('/api/contact', formData)
-      if (data && data.success) {
+      if (data?.success && data.contactId && data.storeId === "handloomer") {
         setSubmitStatus("success")
         setFormData({ name: "", phone: "", email: "", message: "" })
       } else {

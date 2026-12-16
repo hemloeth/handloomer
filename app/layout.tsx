@@ -1,4 +1,5 @@
 import React from "react"
+import { Montserrat, Cormorant_Garamond, Dancing_Script } from "next/font/google"
 import type { Metadata } from 'next'
 import { Analytics } from '@vercel/analytics/next'
 import { CartProvider } from "@/context/cart-context"
@@ -12,26 +13,31 @@ import { ProductProvider } from "@/context/product-context"
 import { Toaster } from "sonner"
 import './globals.css'
 
-// Removed force-dynamic to allow Next.js static rendering and caching
-
-const getBaseUrl = () => {
-  let url = process.env.NEXT_PUBLIC_SITE_URL || 'https://linensarees.com';
-  if (!url.startsWith('http')) {
-    url = `https://${url}`;
-  }
-  return new URL(url);
-}
+import { site } from "@/lib/site"
+import { JsonLd } from "@/components/common/json-ld"
 
 export const metadata: Metadata = {
-  metadataBase: getBaseUrl(),
+  metadataBase: new URL(site.origin),
+  alternates: { canonical: "./" },
+  openGraph: { url: "./", siteName: site.brand, type: "website", locale: "en_IN", images: [site.logo] },
+  twitter: { card: "summary", images: [site.logo] },
   title: 'The Handloomer | Authentic Handcrafted Pure Linen Sarees',
   description: 'Discover the exquisite collection of authentic handwoven pure linen and handloom sarees. Handcrafted elegance for the modern woman by The Handloomer.',
-  generator: 'v0.app',
   icons: {
     icon: '/faveicon.jpg',
     apple: '/faveicon.jpg',
   },
 }
+
+// Serve fonts from the same origin and let the visible text select the faces.
+const sans = Montserrat({ subsets: ["latin"], variable: "--face-sans", preload: false, display: "swap" })
+const serif = Cormorant_Garamond({
+  subsets: ["latin"], style: ["normal", "italic"], variable: "--face-serif",
+  preload: false, display: "swap",
+})
+const script = Dancing_Script({
+  subsets: ["latin"], variable: "--face-script", preload: false, display: "swap",
+})
 
 export default function RootLayout({
   children,
@@ -44,13 +50,10 @@ export default function RootLayout({
   const initialProducts: [] = []
 
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={`${sans.variable} ${serif.variable} ${script.variable}`} suppressHydrationWarning>
       <head>
         <link rel="preconnect" href="https://pub-f54fad280ec34c659747cdd738e55b2d.r2.dev" crossOrigin="anonymous" />
         <link rel="dns-prefetch" href="https://pub-f54fad280ec34c659747cdd738e55b2d.r2.dev" />
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=Montserrat:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
       </head>
       <body className="font-sans antialiased" suppressHydrationWarning>
         <AuthProvider>
@@ -67,7 +70,8 @@ export default function RootLayout({
             </CartProvider>
           </ProductProvider>
         </AuthProvider>
-        <Analytics />
+        <JsonLd data={{ "@context": "https://schema.org", "@type": "Organization", name: site.brand, url: site.origin, logo: site.origin + site.logo }} />
+        {process.env.VERCEL === "1" && process.env.VERCEL_ENV === "production" && process.env.ENABLE_VERCEL_ANALYTICS === "true" && <Analytics />}
         <Toaster position="top-center" richColors />
       </body>
     </html>
