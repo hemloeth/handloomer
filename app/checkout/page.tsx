@@ -1398,8 +1398,13 @@ export default function CheckoutPage() {
                 </div>
               )}
             </div>
+            {!isAuthenticated && (
+              <p className="mb-4 text-sm text-muted-foreground">
+                Track this order with your order number and checkout email. No sign-in needed.
+              </p>
+            )}
             <div className="flex flex-col sm:flex-row gap-3 justify-center items-center">
-              <Link href={`/track-order?orderId=${encodeURIComponent(placedOrderId)}`} className="w-full sm:w-auto">
+              <Link href={`/track-order?orderId=${encodeURIComponent(authoritativeOrder?.orderId || placedOrderId || "")}`} className="w-full sm:w-auto">
                 <Button variant="outline" className="border-primary text-primary hover:bg-primary/10 w-full sm:w-auto h-11">
                   Track This Order
                 </Button>
