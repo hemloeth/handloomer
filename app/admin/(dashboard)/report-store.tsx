@@ -3,7 +3,7 @@
 import { createContext, useContext, useState, type ReactNode } from "react"
 import { usePathname } from "next/navigation"
 
-const labels = { all: "Both stores", handloomer: "Handloomer", linen: "House of Qalakari" }
+const labels = { all: "Both stores", handloomer: "Handloomer", linen: "Linen" }
 export type ReportStore = keyof typeof labels
 export function storeName(id: string) {
   return Object.hasOwn(labels, id) ? labels[id as ReportStore] : "Unassigned"
