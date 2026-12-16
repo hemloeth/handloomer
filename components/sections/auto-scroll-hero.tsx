@@ -27,10 +27,29 @@ const fallback: SareeSlide = {
 
 const duration = 6500
 const number = (value: number) => String(value).padStart(2, "0")
-const focalPoints: Record<string, string> = {
-  "/images/linen-verandah.webp": "78% 0%",
-  "/images/festive-linen-palace-banner.jpg": "88% 30%",
-  "/images/festive-sale-heritage-banner.jpg": "88% 30%",
+const portraits = [
+  "/images/atelier-1.webp",
+  "/images/atelier-2.webp",
+  "/images/atelier-3.webp",
+]
+const originals = [
+  fallback.image,
+  "/images/festive-linen-palace-banner.jpg",
+  "/images/festive-sale-heritage-banner.jpg",
+]
+
+function CampaignPhoto({ image, position, priority }: { image: string; position: number; priority: boolean }) {
+  const [failed, setFailed] = useState(false)
+  const original = originals.indexOf(image)
+  const usePortrait = failed || !image || original >= 0
+  const src = usePortrait ? portraits[original >= 0 ? original : position] : resolveMediaUrl(image)
+  return (
+    <div className={styles.frame} data-portrait={usePortrait}>
+      <Image src={src} alt="" fill unoptimized loading="eager"
+        fetchPriority={priority ? "high" : "auto"} className={styles.photo}
+        onError={() => setFailed(true)} />
+    </div>
+  )
 }
 
 export function AutoScrollHero({ initialSlides = [] }: { initialSlides?: SareeSlide[] }) {
@@ -115,17 +134,7 @@ export function AutoScrollHero({ initialSlides = [] }: { initialSlides?: SareeSl
             aria-label={`${i + 1} of ${count}`} aria-hidden={!current} inert={!current}
             data-active={current} className={styles.slide}>
             {(i === 0 || ready || current) && (
-              <Image src={resolveMediaUrl(slide.image)} alt="" fill unoptimized={slide.image === fallback.image}
-                loading="eager" fetchPriority={i === 0 ? "high" : "low"}
-                sizes="(max-width: 700px) 1050px, 100vw"
-                className={styles.photo} style={{ objectPosition: focalPoints[slide.image] || "65% 35%" }}
-                onError={e => {
-                  const image = e.currentTarget
-                  if (!image.src.endsWith(fallback.image)) {
-                    image.removeAttribute("srcset")
-                    image.src = fallback.image
-                  }
-                }} />
+              <CampaignPhoto key={slide.image} image={slide.image} position={i} priority={i === 0} />
             )}
             <div className={styles.shade} />
             <div className={styles.copy}>

@@ -5,8 +5,8 @@
   height: clamp(530px, calc(100svh - var(--header-offset)), 860px);
   isolation: isolate;
   overflow: hidden;
-  background: #3a2419;
-  color: #fffaf3;
+  background: #f6efe4;
+  color: #38221b;
   touch-action: pan-y pinch-zoom;
 }
 .slide, .shade { position: absolute; inset: 0; }
@@ -19,14 +19,7 @@
   padding: 24px var(--inset) 70px;
 }
 .slide[data-active="true"] { opacity: 1; z-index: 1; pointer-events: auto; }
-.photo { object-fit: cover; transform-origin: 72% 5%; }
-.shade {
-  background: linear-gradient(90deg, #1e1009bd, #26150a70 40%, transparent 72%),
-              linear-gradient(0deg, #170a026e, transparent 26%);
-}
-.slide:first-child .shade {
-  background: linear-gradient(90deg, #1e0f0752, transparent 62%), linear-gradient(0deg, #18090361, transparent 24%);
-}
+.photo { object-fit: cover; }
 .copy { position: relative; width: min(46vw, 670px); overflow-wrap: anywhere; }
 .label, .cta, .controls, .pager, .arrows { display: flex; align-items: center; }
 .label {
@@ -105,9 +98,7 @@
 @media (max-width: 760px) {
   .hero { --inset: 6vw; height: clamp(510px, calc(100svh - var(--header-offset)), 780px); }
   .slide { align-items: end; padding-bottom: 86px; }
-  .slide .shade, .slide:first-child .shade {
-    background: linear-gradient(0deg, #190d06de 0%, #1d0d07a8 32%, transparent 76%);
-  }
+
   .copy { width: 100%; }
   .label { gap: 11px; font-size: 10px; }
   .label::before { width: 30px; }
@@ -127,4 +118,62 @@
 @media (max-width: 360px) {
   .pager > span { display: none; }
   .pager button { width: 22px; }
+}
+
+/* Handloomer campaign photography */
+.hero { background: #f6efe4; color: #38221b; --inset: clamp(32px,7vw,148px); }
+.slide { --ink: #863c24; background: #f6efe4; }
+.slide:nth-child(2) { --ink: #8d4c55; background: #f6eded; }
+.slide:nth-child(3) { --ink: #932734; background: #f4ebdf; }
+.frame { position: absolute; inset: 0 0 0 47%; overflow: hidden; }
+.photo { object-position: center 36%; transform-origin: center 30%; }
+.frame[data-portrait="true"] .photo { object-position: center 12%; }
+.shade { display: none; }
+.copy { width: 36vw; }
+.label, .title em { color: var(--ink); }
+.title { font-size: clamp(58px,min(7.4vw,13svh),136px); line-height: .99; }
+.description { color: #604e46; max-width: 30em; }
+.cta { background: var(--ink); color: white; border-radius: 100px; padding: 15px 26px; }
+.cta:hover { background: #341d19; }
+.controls { right: 58%; }
+.pager > span:last-child { color: inherit; opacity: .68; }
+.pager button span { background: #412b222e; }
+.pager button span i { background: currentColor; }
+.arrows button { border-color: #412b2240; background: transparent; }
+.arrows button:hover { background: #392019; color: white; }
+.hero :focus-visible { outline-color: currentColor; }
+@media (min-width:761px) and (max-width:1080px) {
+  .hero { --inset: 4vw; }
+  .pager button { width: 22px; }
+  .arrows { gap: 4px; }
+  .copy { width: 40vw; }
+  .controls { right: 56%; }
+}
+@media (max-width:760px) {
+  .hero { --inset: 6vw; color: #fffaf2; background: #281711; }
+  .hero .slide { background: #281711; padding-bottom: 78px; }
+  .frame { inset: 0; }
+  .slide .shade, .slide:first-child .shade {
+    display: block;
+    background: linear-gradient(0deg, #130805eb, #1d09079c 29%, #1d090732 52%, transparent 72%);
+  }
+  .copy { width: 100%; text-align: center; }
+  .label { justify-content: center; color: #fff2d9; letter-spacing: .23em; }
+  .label::after { content: ""; width: 30px; height: 1px; background: currentColor; }
+  .title { font-size: clamp(42px,13.4vw,76px); margin: 12px 0; }
+  .title em { color: #ffe2ba; }
+  .description { color: #fffaf3; margin-inline: auto; max-width: 330px; text-wrap: balance; }
+  .cta { margin: 18px auto 0; background: #fff9ee; color: #301e18; padding: 12px 21px; }
+  .cta:hover { color: #301e18; background: #ffebd0; }
+  .controls { right: max(94px,var(--inset)); bottom: 12px; }
+  .pager button span { background: #fff5; }
+  .arrows button { border-color: #fff7; background: #27171138; }
+}
+@media (max-width:760px) and (max-height:710px) {
+  .description { display:none; }
+  .cta { margin-top: 6px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .slide[data-active="true"] .photo { animation: glide 7.5s cubic-bezier(.22,.61,.36,1) both; }
+  .hero[data-paused="true"] .photo { animation-play-state: paused; }
 }
