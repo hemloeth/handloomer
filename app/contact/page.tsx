@@ -18,6 +18,7 @@ export default function ContactPage() {
   const [errorMessage, setErrorMessage] = useState("")
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    setSubmitStatus("idle")
     const { name, value } = e.target
     setFormData(prev => ({
       ...prev,
@@ -25,15 +26,25 @@ export default function ContactPage() {
     }))
   }
 
+  const [reference, setReference] = useState("")
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (isSubmitting) return
+    const cleaned = { name: formData.name.trim(), email: formData.email.trim(), phone: formData.phone.trim(), message: formData.message.trim() }
+    if (!cleaned.name || cleaned.message.length < 5) {
+      setSubmitStatus("error")
+      setErrorMessage("Please enter your name and at least 5 characters in your message.")
+      return
+    }
     setIsSubmitting(true)
     setSubmitStatus("idle")
     setErrorMessage("")
 
     try {
-      const data = await apiPost('/api/contact', formData)
+      const data = await apiPost('/api/contact', cleaned)
       if (data?.success && data.contactId && data.storeId === "handloomer") {
+        setReference(data.contactId)
         setSubmitStatus("success")
         setFormData({ name: "", phone: "", email: "", message: "" })
       } else {
@@ -146,7 +157,7 @@ export default function ContactPage() {
                   type="text"
                   id="name"
                   name="name"
-                  value={formData.name}
+                  maxLength={100} value={formData.name}
                   onChange={handleInputChange}
                   required
                   placeholder="Enter your name"
@@ -167,7 +178,7 @@ export default function ContactPage() {
                     type="email"
                     id="email"
                     name="email"
-                    value={formData.email}
+                    maxLength={100} value={formData.email}
                     onChange={handleInputChange}
                     required
                     placeholder="name@domain.com"
@@ -180,15 +191,14 @@ export default function ContactPage() {
                     htmlFor="phone"
                     className="block text-[11px] font-mono tracking-wider uppercase text-muted-foreground mb-2"
                   >
-                    Phone / WhatsApp *
+                    Phone / WhatsApp (optional)
                   </label>
                   <input
                     type="tel"
                     id="phone"
                     name="phone"
-                    value={formData.phone}
+                    maxLength={20} value={formData.phone}
                     onChange={handleInputChange}
-                    required
                     placeholder="+91 98765 43210"
                     className="w-full bg-transparent border-b border-border py-2.5 text-sm text-foreground placeholder:text-muted-foreground/40 focus:outline-none focus:border-foreground transition-colors rounded-none"
                   />
@@ -206,7 +216,7 @@ export default function ContactPage() {
                 <textarea
                   id="message"
                   name="message"
-                  value={formData.message}
+                  minLength={5} maxLength={2000} value={formData.message}
                   onChange={handleInputChange}
                   required
                   rows={4}
@@ -222,21 +232,21 @@ export default function ContactPage() {
                   disabled={isSubmitting}
                   className="inline-flex items-center justify-between gap-4 px-8 py-3.5 bg-foreground text-background text-xs font-mono tracking-[0.2em] uppercase hover:bg-foreground/90 transition-colors disabled:opacity-50 cursor-pointer rounded-none group"
                 >
-                  <span>{isSubmitting ? "Transmitting..." : "Send Message"}</span>
+                  <span>{isSubmitting ? "Sending…" : "Send Message"}</span>
                   <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
                 </button>
               </div>
 
               {/* Status Notifications */}
               {submitStatus === "success" && (
-                <div className="p-4 bg-emerald-500/10 border border-emerald-500/20 text-emerald-800 dark:text-emerald-300 text-xs flex items-center gap-2.5 animate-in fade-in">
+                <div role="status" className="p-4 bg-emerald-500/10 border border-emerald-500/20 text-emerald-800 dark:text-emerald-300 text-xs flex items-center gap-2.5 animate-in fade-in">
                   <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                  <span>Thank you. Your inquiry has been received. Our concierge will be in touch shortly.</span>
+                  <span>We received your message. We’ll reply by email.<br />Reference #{reference}</span>
                 </div>
               )}
 
               {submitStatus === "error" && (
-                <div className="p-4 bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-center gap-2.5 animate-in fade-in">
+                <div role="alert" className="p-4 bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-center gap-2.5 animate-in fade-in">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{errorMessage || "Unable to send message. Please reach us directly via WhatsApp."}</span>
                 </div>
