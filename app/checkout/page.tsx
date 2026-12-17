@@ -84,9 +84,9 @@ export default function CheckoutPage() {
   const [orderPlaced, setOrderPlaced] = useState(false)
   const [isVerifyingPayment, setIsVerifyingPayment] = useState(false)
   // Scroll to top automatically when order is successfully placed
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     if (orderPlaced) {
-      window.scrollTo({ top: 0, behavior: 'smooth' })
+      window.scrollTo({ top: 0, behavior: "instant" })
     }
   }, [orderPlaced])
 
@@ -395,6 +395,7 @@ export default function CheckoutPage() {
   // Invalidate in-flight operations when account scope changes
   useEffect(() => {
     retryManagerRef.current.invalidateAll()
+    setIsVerifyingPayment(false)
   }, [scope])
 
   const finalizeSuccess = (orderId: string, purchased?: Array<{ productId: string; quantity: number }>, orderData?: any, dbId?: string) => {
@@ -893,6 +894,7 @@ export default function CheckoutPage() {
                   dbId: params.dbId,
                   purchasedLines: params.purchasedLines,
                 }, op)
+                setIsVerifyingPayment(false)
                 return
               }
             }
@@ -947,10 +949,11 @@ export default function CheckoutPage() {
         toast.error(response?.error?.description || "Payment did not complete. You can retry with another method, or it will be reconciled automatically.", {
           duration: 6000,
         })
-        clearCheckoutLoadingStates()
+        // In-modal retries keep the same payment backdrop.
       },
       onOpened: () => {
-        clearCheckoutLoadingStates()
+        // Render before Razorpay closes, including the gap before its success callback.
+        setIsVerifyingPayment(true)
       },
       onErrorState: (message: string) => {
         clearCheckoutLoadingStates()
@@ -1290,11 +1293,9 @@ export default function CheckoutPage() {
   // Modern full-screen verification loader: shown immediately after modal closes while confirming with bank
   if (isVerifyingPayment && !orderPlaced) {
     return (
-      <main className="min-h-screen flex flex-col bg-background">
-        <Header />
-        <div 
-          className="flex-1 flex items-center justify-center px-4 md:px-8 pb-16"
-          style={{ paddingTop: 'calc(var(--header-offset) + 2rem)' }}
+      <main role="status" aria-live="polite" className="fixed inset-0 z-[9999] flex flex-col overflow-auto bg-background">
+        <div
+          className="flex-1 flex items-center justify-center px-4 py-8 md:px-8"
         >
           <div className="text-center px-6 py-12 max-w-md w-full bg-card rounded-2xl border border-primary/20 shadow-xl animate-in fade-in zoom-in-95 duration-300">
             <div className="relative w-20 h-20 mx-auto mb-6 flex items-center justify-center">
@@ -1318,7 +1319,6 @@ export default function CheckoutPage() {
             </div>
           </div>
         </div>
-        <Footer />
       </main>
     )
   }
