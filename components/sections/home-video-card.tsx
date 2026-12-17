@@ -39,7 +39,7 @@ export default function VideoCard({ product }: VideoCardProps) {
   return (
     <div className="group relative w-full block">
       <div className="relative w-full mb-4" ref={posterRef}>
-        <div className="aspect-[3/4] overflow-hidden bg-black rounded-sm relative">
+        <div className="aspect-[9/16] overflow-hidden bg-black rounded-sm relative">
           <Link href={`/product/${product.slug}`} className="absolute inset-0 z-0" aria-label={`View ${product.name}`}>
             <span className="sr-only">View {product.name}</span>
           </Link>
@@ -52,7 +52,7 @@ export default function VideoCard({ product }: VideoCardProps) {
               preload="none"
               disablePictureInPicture
               disableRemotePlayback
-              className="w-full h-full object-cover object-top transition-transform duration-500 group-hover:scale-105 pointer-events-none"
+              className="w-full h-full object-cover object-center pointer-events-none"
             />
 
           {/* Overlay */}

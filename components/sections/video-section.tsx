@@ -6,7 +6,7 @@ import { useEffect, useState } from "react"
 import { fetchPaginatedProductsClient, type Product } from "@/lib/products"
 
 const VideoCard = dynamic(() => import("./home-video-card"), {
-  loading: () => <div aria-hidden="true" className="aspect-[3/4] rounded-sm bg-muted" />,
+  loading: () => <div aria-hidden="true" className="aspect-[9/16] rounded-sm bg-muted" />,
 })
 
 export function VideoSection() {
