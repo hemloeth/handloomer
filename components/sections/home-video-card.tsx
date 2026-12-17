@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { useRef, useState, useEffect } from "react"
+import { useHomeVideo } from "@/lib/useHomeVideo"
 import { Heart, ShoppingBag, Play, Pause } from "lucide-react"
 import { useAddToCart } from "@/context/cart-context"
 import { useWishlist } from "@/context/wishlist-context"
@@ -14,65 +14,17 @@ interface VideoCardProps {
 }
 
 export default function VideoCard({ product }: VideoCardProps) {
-  const videoRef = useRef<HTMLVideoElement>(null)
-  const [isPlaying, setIsPlaying] = useState(false)
   const addToCart = useAddToCart()
   const { addToWishlist, removeFromWishlist, isInWishlist } = useWishlist()
   
-  // 1. Observer for playing/pausing when visible
-  const { ref: inViewRef, inView } = useInView({
-    // Start playing when it's 100px away from the screen, so it's ready when visible
-    rootMargin: "100px 0px", 
-    threshold: 0,
-  })
-
-  // 2. Observer for lazy mounting (DOM virtualization)
-  const { ref: mountRef, inView: isNearScreen } = useInView({
-    // Mount the video when it's 1200px (about 1.5 screens) away
-    rootMargin: "1200px 0px", 
-    triggerOnce: true,
-  })
-
-  // Helper to merge refs
-  const setRefs = (node: HTMLDivElement | null) => {
-    inViewRef(node)
-    mountRef(node)
-  }
-
-  useEffect(() => {
-    if (videoRef.current) {
-      if (inView) {
-        const playPromise = videoRef.current.play();
-        if (playPromise !== undefined) {
-          playPromise.catch(error => {
-            // Auto-play was prevented
-            setIsPlaying(false)
-          });
-        }
-        setIsPlaying(true)
-      } else {
-        videoRef.current.pause()
-        setIsPlaying(false)
-      }
-    }
-  }, [inView])
-
   const price = product.price
   const originalPrice = product.originalPrice || price
   const discount = Math.round(((originalPrice - price) / originalPrice) * 100)
   const isWishlisted = isInWishlist(product.id)
   const videoSrc = product.videos?.[0] ? optimizeCloudinaryUrl(product.videos[0], 'video') : ""
 
-  const togglePlay = () => {
-    if (videoRef.current) {
-      if (isPlaying) {
-        videoRef.current.pause()
-      } else {
-        videoRef.current.play()
-      }
-      setIsPlaying(!isPlaying)
-    }
-  }
+  const { videoRef, isPlaying, togglePlay } = useHomeVideo(videoSrc)
+  const { ref: posterRef, inView: near } = useInView({ rootMargin: "150px", triggerOnce: true })
 
   const handleWishlistClick = () => {
     if (isWishlisted) {
@@ -86,26 +38,22 @@ export default function VideoCard({ product }: VideoCardProps) {
 
   return (
     <div className="group relative w-full block">
-      <div className="relative w-full mb-4" ref={setRefs}>
+      <div className="relative w-full mb-4" ref={posterRef}>
         <div className="aspect-[3/4] overflow-hidden bg-black rounded-sm relative">
           <Link href={`/product/${product.slug}`} className="absolute inset-0 z-0" aria-label={`View ${product.name}`}>
             <span className="sr-only">View {product.name}</span>
           </Link>
-          {isNearScreen && (
             <video
               ref={videoRef}
-              src={videoSrc}
-              poster={product.image ? resolveMediaUrl(product.image) : (product.images?.[0] ? resolveMediaUrl(product.images[0]) : undefined)}
+              poster={!near ? undefined : product.image ? resolveMediaUrl(product.image) : (product.images?.[0] ? resolveMediaUrl(product.images[0]) : undefined)}
               loop
               muted
               playsInline
-              preload="metadata"
+              preload="none"
               disablePictureInPicture
               disableRemotePlayback
               className="w-full h-full object-cover object-top transition-transform duration-500 group-hover:scale-105 pointer-events-none"
-              onLoadedData={() => { if (inView) setIsPlaying(true) }}
             />
-          )}
 
           {/* Overlay */}
           <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none" />
@@ -123,13 +71,13 @@ export default function VideoCard({ product }: VideoCardProps) {
           </div>
 
           {/* Play/Pause Button */}
-          <button
+          <button type="button" aria-label={isPlaying ? "Pause video" : "Play video"}
             onClick={(e) => {
               e.preventDefault()
               e.stopPropagation()
               togglePlay()
             }}
-            className="absolute top-1 right-8 md:top-2 md:right-12 p-1.5 md:p-2 bg-background/90 hover:bg-background rounded-full transition-colors opacity-0 group-hover:opacity-100 z-10 cursor-pointer"
+            className="absolute top-1 right-8 md:top-2 md:right-12 p-1.5 md:p-2 bg-background/90 hover:bg-background rounded-full transition-colors z-10 cursor-pointer"
             suppressHydrationWarning
           >
             {isPlaying ? (
